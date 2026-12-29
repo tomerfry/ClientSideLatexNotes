@@ -64,6 +64,14 @@ export function timeAgo(timestamp, now = Date.now()) {
   return new Date(timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/**
+ * A name inside a sentence of the interface: a name in Hebrew keeps its own
+ * order, and its last "?" or "1" stays with it, whatever is written around it.
+ */
+export function isolate(text) {
+  return `\u2068${text}\u2069`;
+}
+
 /** Stable 32-bit FNV-1a hash of a string, as 8 hex digits. */
 export function hashString(text) {
   let hash = 0x811c9dc5;

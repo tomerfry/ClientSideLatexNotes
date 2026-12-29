@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from .parser import Parser
+from .lang import has_rtl
+from .parser import Parser, measure_words
 from .render import Renderer, note_title
 from .state import Options, State
 
@@ -21,6 +22,9 @@ def _adopt_definitions(state: State, preamble: State) -> None:
     state.packages.extend(preamble.packages)
     for counter in preamble.counters:
         state.counters.setdefault(counter, 0)
+    if preamble.language_declared:  # \usepackage[hebrew]{babel} in the preamble of every note
+        state.declare_language(preamble.language, preamble.declared_direction or "ltr")
+    state.bidi = state.bidi or preamble.bidi
 
 
 def compile_source(source: str, raw_options: dict | None = None) -> dict:
@@ -35,8 +39,19 @@ def compile_source(source: str, raw_options: dict | None = None) -> dict:
         preamble.quiet = True
         Parser(options.preamble, preamble).parse_document()
         _adopt_definitions(state, preamble)
+        state.bidi = state.bidi or has_rtl(options.preamble)
 
-    nodes = Parser(source, state).parse_document()
+    parser = Parser(source, state)
+    if has_rtl(source):
+        # Only a note with such letters can be in a language written from the
+        # right, or have a block that is: the others are spared the counting,
+        # and so is a note whose language has been said already.
+        state.bidi = True
+        if not state.language_declared:
+            state.detect_language(*measure_words(parser.toks))
+    nodes = parser.parse_document()
+    if state.main_language is None:
+        state.main_language = state.language
 
     for key, start, end in state.ref_uses:
         if key not in state.labels:
@@ -70,6 +85,8 @@ def compile_source(source: str, raw_options: dict | None = None) -> dict:
         "bib": list(state.bib),
         "diagnostics": diagnostics,
         "title": note_title(state, nodes),
+        "language": state.main_language,
+        "dir": renderer.dir,
         "stats": {
             "words": renderer.words,
             "chars": len(source),

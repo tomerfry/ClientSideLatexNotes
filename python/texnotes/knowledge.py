@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 
+from .lang import LANGUAGE_NAMES
 from .parser import KNOWN_TEXT_COMMANDS
 from .state import BUILTIN_THEOREMS, PROOF_LIKE
 from .textdata import BASE_COLORS, NAMED_COLORS, TEXT_SYMBOLS
@@ -965,6 +966,26 @@ _commands("define", TEXT, [
     ("def", "", 1, "define a command the plain TeX way", None, "", r"\def\${1:name}{${2:definition}}"),
 ])
 
+_commands("language", TEXT, [
+    ("selectlanguage", "{language}", 4, "from here on the note is in another language: its names, its date, its letters for counting",
+     None, "babel", r"\selectlanguage{${1:hebrew}}"),
+    ("foreignlanguage", "{language}{text}", 3, "a few words of another language, written the way it is written",
+     None, "babel", r"\foreignlanguage{${1:english}}{${2:text}}"),
+    ("texthebrew", "{text}", 3, "Hebrew words in a sentence of another language, written from the right", None, "polyglossia"),
+    ("textenglish", "{text}", 3, "English words in a Hebrew sentence, written from the left", None, "polyglossia"),
+    ("L", "{text}", 3, "words written from the left inside a sentence written from the right; in a note with "
+     "nothing written from the right, the letter Ł", None, "babel"),
+    ("R", "{text}", 3, "words written from the right inside a sentence written from the left", None, "babel"),
+    ("LR", "{text}", 1, "words written from the left inside a sentence written from the right", None, "bidi"),
+    ("RL", "{text}", 1, "words written from the right inside a sentence written from the left", None, "bidi"),
+    ("LRE", "{text}", 1, "words written from the left inside a sentence written from the right", None, "bidi"),
+    ("RLE", "{text}", 1, "words written from the right inside a sentence written from the left", None, "bidi"),
+    ("setRTL", "", 2, "from here on, and until the environment ends, every block is written from the right", None, "bidi"),
+    ("setLTR", "", 2, "from here on, and until the environment ends, every block is written from the left", None, "bidi"),
+    ("setmainlanguage", "{language}", 3, "the language of the note", None, "polyglossia",
+     r"\setmainlanguage{${1:hebrew}}"),
+])
+
 _symbols("symbol", TEXT, 1, r"""
 ldots       +++ ellipsis: three dots
 dots        ++ ellipsis: three dots
@@ -1095,6 +1116,15 @@ _environments("reference", TEXT, [
     ("thebibliography", 4, "the list of references, one \\bibitem each", "{${1:99}}", "\t\\bibitem{${2:key}} ${3}"),
 ])
 
+_environments("language", TEXT, [
+    ("otherlanguage", 3, "a part of the note in another language, written the way that language is written",
+     "{${1:english}}", "\t${2}", "", "babel"),
+    ("hebrew", 3, "a part of the note in Hebrew, written from the right", "", None, "", "polyglossia"),
+    ("english", 3, "a part of the note in English, written from the left", "", None, "", "polyglossia"),
+    ("RTL", 2, "a part of the note written from the right, whatever its letters", "", None, "", "bidi"),
+    ("LTR", 2, "a part of the note written from the left, whatever its letters", "", None, "", "bidi"),
+])
+
 _environments("unsupported", TEXT, [
     ("tikzpicture", 1, "a TikZ drawing; Lemma does not draw it and shows its source instead", "", None, "", "tikz"),
 ])
@@ -1175,7 +1205,12 @@ VALUES: dict[str, list[dict]] = {
         ("geometry", 5, "Page margins. A note has no pages, so it changes nothing here."),
         ("inputenc", 4, "Input encoding. Notes are always UTF-8."),
         ("fontenc", 4, "Font encoding. Not needed here."),
-        ("babel", 4, "Language-specific typesetting. Not applied here."),
+        ("babel", 5, "The language of the note: \\usepackage[hebrew]{babel} names theorems, proofs and "
+                     "dates in Hebrew. Without it the language is the one most words are in."),
+        ("polyglossia", 3, "The language of the note, the XeLaTeX way: \\setmainlanguage{hebrew}."),
+        ("bidi", 2, "Text in both directions: \\setRTL, \\LR, \\RL. Each block here finds its own direction."),
+        ("fontspec", 3, "Fonts by name. The preview has its own: see the settings."),
+        ("culmus", 2, "Hebrew fonts. The preview has its own: see the settings."),
         ("bm", 4, "\\bm: bold math symbols."),
         ("cancel", 3, "\\cancel: strike through parts of a formula."),
         ("mathrsfs", 3, "\\mathscr: script capitals."),
@@ -1205,6 +1240,16 @@ VALUES: dict[str, list[dict]] = {
         ("beamer", 3, "Slides. Lemma shows frames as boxes."),
         ("letter", 1, "Letters."),
         ("standalone", 1, "A single figure or formula."),
+    ]),
+    "language": _values([
+        ("hebrew", 8, "Hebrew: written from the right; \u05de\u05e9\u05e4\u05d8, \u05d4\u05d5\u05db\u05d7\u05d4, "
+                      "\u05d0\u05d9\u05d5\u05e8, and \u05d0, \u05d1, \u05d2 for counting."),
+        ("english", 8, "English: written from the left; Theorem, Proof, Figure."),
+        ("arabic", 3, "Written from the right. Things keep their English names."),
+        ("french", 2, "Written from the left. Things keep their English names."),
+        ("german", 2, "Written from the left. Things keep their English names."),
+        ("spanish", 2, "Written from the left. Things keep their English names."),
+        ("russian", 2, "Written from the left. Things keep their English names."),
     ]),
     "theoremstyle": _values([
         ("plain", 6, "Bold heading, italic text: theorems, lemmas, propositions."),
@@ -1252,6 +1297,9 @@ VALUES: dict[str, list[dict]] = {
     ]),
 }
 
+for _item in VALUES["language"]:
+    assert _item["label"] in LANGUAGE_NAMES, _item["label"]
+
 #: ``(command, index of the mandatory argument)`` -> the set its value comes from.
 #: An index of -1 stands for the optional argument.
 ARGUMENTS: dict[tuple[str, int], str] = {
@@ -1263,6 +1311,8 @@ ARGUMENTS: dict[tuple[str, int], str] = {
     ("setcounter", 0): "counter", ("addtocounter", 0): "counter", ("stepcounter", 0): "counter",
     ("numberwithin", 0): "counter", ("numberwithin", 1): "counter",
     ("includegraphics", -1): "graphics",
+    ("selectlanguage", 0): "language", ("foreignlanguage", 0): "language", ("setmainlanguage", 0): "language",
+    ("setdefaultlanguage", 0): "language", ("setotherlanguage", 0): "language",
     ("vspace", 0): "length", ("hspace", 0): "length",
     ("label", 0): "label",
 }

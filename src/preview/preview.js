@@ -63,11 +63,21 @@ function textOffsetWithin(element, node, offset) {
   return total;
 }
 
+/* The blocks that hold lines of text, as the engine writes them: a paragraph, a heading, a caption,
+   the lines of the title, the contents and their lines, a footnote. And the label of an item,
+   which is a line of its own beside them. */
+const LABEL = '.list > li > .item-label';
+const TEXT_BLOCKS = `p, .p, .sec, .caption, .doc-title, .doc-author, .doc-date, .env-title, .toc-title, .toc li, .footnotes .item-body, ${LABEL}`;
+
+/* The blocks of text in a block of the note, itself among them: in the order of the page. */
+const textBlocks = (element) => [...(element.matches(TEXT_BLOCKS) ? [element] : []), ...element.querySelectorAll(TEXT_BLOCKS)];
+
 export class Preview {
   #settings;
   #onJump;
   #onDiagnostics;
   #math = new MathRenderer();
+  #dir = 'ltr';
 
   #scroller;
   #root;
@@ -88,6 +98,9 @@ export class Preview {
   #cursor = 0;
   #active = null;
   #resize;
+  #fitting = 0;         // the frame in which the blocks are measured again
+  #refit = () => this.#fitSoon();
+  #scrolled = new WeakMap();   // how far a block is to be scrolled sideways once it is as wide as the one it stands for
   #pointerDown = null;
   #lastResult = null;
   #stops = [];
@@ -105,12 +118,13 @@ export class Preview {
     const sheets = STYLESHEETS.map(stylesheet);
     this.#marker = h('div', { class: 'marker', 'aria-hidden': 'true' });
     this.#doc = h('article', { class: 'doc', 'aria-label': 'Rendered note' });
-    this.#empty = h('div', { class: 'empty', hidden: true }, h('b', 'An empty page'), 'Type some LaTeX in the editor and it appears here.');
+    this.#empty = h('div', { class: 'empty', hidden: true, dir: 'ltr', lang: 'en' }, h('b', 'An empty page'), 'Type some LaTeX in the editor and it appears here.');
     this.#page = h('div', { class: 'page', style: { visibility: 'hidden' } }, this.#marker, this.#doc, this.#empty);
     this.#root.append(...sheets.map((sheet) => sheet.link), this.#page);
     this.ready = Promise.all(sheets.map((sheet) => sheet.loaded)).then(() => {
       this.#page.style.visibility = '';
       this.#placeMarker();
+      this.#fitSoon();
     });
 
     this.#notice = h('div', { class: 'preview-notice', hidden: true, role: 'status' });
@@ -123,9 +137,24 @@ export class Preview {
     });
     this.#doc.addEventListener('click', (event) => this.#clicked(event));
     this.#doc.addEventListener('dblclick', (event) => this.#clicked(event));
+    // A block that is scrolled sideways (.wide) is not moved up or down, as a selection dragged past its edge would.
+    this.#doc.addEventListener('scroll', (event) => {
+      const block = event.target;
+      if (block instanceof Element && block.scrollTop !== 0 && block.classList.contains('wide')) block.scrollTop = 0;
+    }, { capture: true, passive: true });
 
-    this.#resize = new ResizeObserver(() => this.#placeMarker());
+    // The note is as wide as its pane and as tall as its lines: whatever changes how its lines are broken comes by here.
+    this.#resize = new ResizeObserver(() => {
+      this.#placeMarker();
+      this.#fitSoon();
+    });
     this.#resize.observe(this.#doc);
+    document.fonts?.addEventListener('loadingdone', this.#refit);   // a formula is as wide as its letters
+    // The observer above speaks after the frame has been measured, and what is asked for then is
+    // done in the next one: a block that had just become too wide was shown for one frame with its
+    // end out of reach. These two speak before the frame: the window, and the panes beside this one.
+    window.addEventListener('resize', this.#refit);
+    this.#stops.push(settings.watch('layout.', this.#refit, { immediate: false }));
 
     this.#math.setOptions(this.#mathOptions());
     this.#stops.push(settings.watch('preview.', (value, key) => this.#settingChanged(key), { immediate: false }));
@@ -136,8 +165,22 @@ export class Preview {
 
   /* ── settings ─────────────────────────────────────────────── */
 
+  /* An equation's number stands at the end of the line: on the right, and on the left in a
+     note written from the right. The setting moves it to where the line begins. */
   #mathOptions() {
-    return { output: this.#settings.get('preview.mathOutput'), leqno: this.#settings.get('preview.equationNumbers') === 'left' };
+    const atStart = this.#settings.get('preview.equationNumbers') === 'left';
+    return { output: this.#settings.get('preview.mathOutput'), leqno: atStart !== (this.#dir === 'rtl') };
+  }
+
+  /* The direction the note is written in and its language, as the engine found them. */
+  #face(result) {
+    const dir = result.dir === 'rtl' ? 'rtl' : 'ltr';
+    if (this.#page.dir !== dir) this.#page.dir = dir;
+    const language = typeof result.language === 'string' && /^[a-z]{2,3}$/.test(result.language) ? result.language : 'en';
+    if (this.#doc.lang !== language) this.#doc.lang = language;
+    if (dir === this.#dir) return;
+    this.#dir = dir;
+    this.#math.setOptions(this.#mathOptions());
   }
 
   #applyVariable(key) {
@@ -148,6 +191,7 @@ export class Preview {
   }
 
   #settingChanged(key) {
+    this.#fitSoon();
     if (key in STYLE_VARIABLES) this.#applyVariable(key);
     else if (key in STYLE_CLASSES) this.#doc.classList.toggle(STYLE_CLASSES[key], this.#settings.get(key));
     else if (key === 'preview.mathOutput' || key === 'preview.equationNumbers') {
@@ -174,6 +218,7 @@ export class Preview {
     this.#page.classList.remove('stale');
     this.#lastResult = result;
     this.#source = source;
+    this.#face(result);
     this.#math.setDefinitions(result.mathDefs);
     const generation = this.#math.generation;
     const keys = result.blocks.map((block) => {
@@ -191,9 +236,11 @@ export class Preview {
       entry.block = block;
       return entry;
     });
-    old.forEach((entry, index) => {
-      if (!kept.has(index)) entry.element.remove();
-    });
+    // Where as many blocks are built again as are taken out, each stands for one of those, in order.
+    const out = old.filter((entry, index) => !kept.has(index));
+    const built = next.filter((entry, index) => reuse[index] < 0);
+    if (out.length === built.length) out.forEach((entry, index) => this.#keepScroll(entry.element, built[index].element));
+    for (const entry of out) entry.element.remove();
     let slot = this.#doc.firstElementChild;
     for (const entry of next) {
       if (entry.element === slot) slot = slot.nextElementSibling;
@@ -218,6 +265,7 @@ export class Preview {
     clearTimeout(this.#timer);
     this.#typeset(FIRST_SLICE_MS);
     this.setCursor(cursor);
+    this.#fitSoon();
   }
 
   #build(block, key) {
@@ -261,6 +309,7 @@ export class Preview {
     } else {
       this.#onDiagnostics(this.#diagnostics());
     }
+    this.#fitSoon();
   }
 
   #typesetFormula(formula) {
@@ -308,6 +357,57 @@ export class Preview {
       }
     }
     return list;
+  }
+
+  /* ── what is too wide for its line ────────────────────────── */
+
+  /*
+   * A formula or a box that cannot be broken sticks out where its line ends, and the pane
+   * scrolls to it. A line written from the right ends on the left, where the pane begins, and
+   * nothing scrolls to before the beginning. So a block of such lines that holds something too
+   * wide for it is scrolled by itself (.wide, in document.css), and only such a block is: one
+   * that scrolls cuts off whatever hangs out of it.
+   *
+   * A block inside a marked one keeps its own overflow to itself, and the one around it is
+   * then in order again: hence the passes.
+   */
+  #fit() {
+    this.#fitting = 0;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const turned = [];
+      for (const block of this.#doc.querySelectorAll(TEXT_BLOCKS)) {
+        // A label has the text of its item beside it, whichever way it is written: it never sticks out.
+        const wide = block.scrollWidth > block.clientWidth + 1 && (getComputedStyle(block).direction === 'rtl' || block.matches(LABEL));
+        if (wide !== block.classList.contains('wide')) turned.push(block);
+      }
+      if (turned.length === 0) return;
+      for (const block of turned) {
+        block.classList.toggle('wide');
+        // Built again while it was scrolled to its far end: it is there again.
+        const left = this.#scrolled.get(block);
+        if (left !== undefined && block.classList.contains('wide')) block.scrollLeft = left;
+        this.#scrolled.delete(block);
+      }
+    }
+  }
+
+  /*
+   * A block that is typed in is built again with every result. If it was scrolled sideways (to
+   * the far end of a formula, say), the one that takes its place is scrolled as far, once it
+   * turns out to be too wide as well: the reader is not thrown back to its beginning at every pause.
+   */
+  #keepScroll(old, fresh) {
+    if (!old.classList.contains('wide') && !old.querySelector('.wide')) return;
+    const [were, are] = [textBlocks(old), textBlocks(fresh)];
+    if (were.length !== are.length) return;   // not the same blocks any more
+    were.forEach((block, index) => {
+      if (block.classList.contains('wide') && block.scrollLeft !== 0) this.#scrolled.set(are[index], block.scrollLeft);
+    });
+  }
+
+  /* After anything that may have changed how wide things are: once, before the next picture. */
+  #fitSoon() {
+    this.#fitting ||= requestAnimationFrame(() => this.#fit());
   }
 
   /* ── cursor and scrolling ─────────────────────────────────── */
@@ -485,6 +585,9 @@ export class Preview {
 
   destroy() {
     clearTimeout(this.#timer);
+    cancelAnimationFrame(this.#fitting);
+    document.fonts?.removeEventListener('loadingdone', this.#refit);
+    window.removeEventListener('resize', this.#refit);
     this.#resize.disconnect();
     this.#stops.forEach((stop) => stop());
   }

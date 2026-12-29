@@ -421,7 +421,7 @@ const GLYPHS = {
   section: '\u00a7', format: 'A', reference: '\u2197', list: '\u2022', float: '\u25a3', table: '\u25a6',
   layout: '\u00b6', define: '\u225d', symbol: '\u2217', environment: '{}', space: '\u2423', pair: '( )',
   macro: '\u0192', label: '#', cite: '\u201d', value: '\u2022', display: '\u2211', theorem: 'T', matrix: '\u25a6',
-  verbatim: '\u2261', unsupported: '\u2205', construct: '\u25a2',
+  verbatim: '\u2261', unsupported: '\u2205', construct: '\u25a2', language: '\u21c4',
 };
 
 const KIND_NAMES = {
@@ -432,6 +432,7 @@ const KIND_NAMES = {
   layout: 'Layout', define: 'Definition', environment: 'Environment', macro: 'Macro of this note',
   display: 'Displayed formula', theorem: 'Theorem-like', matrix: 'Matrix', verbatim: 'Verbatim',
   unsupported: 'Not typeset', label: 'Label', cite: 'Citation', value: 'Value', color: 'Colour',
+  language: 'Language and direction',
 };
 
 const fits = new Map();        // formula -> the scale at which it fits its cell

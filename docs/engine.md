@@ -17,6 +17,7 @@ source ──lexer──▶ tokens ──parser──▶ document tree ──ren
 | `parser.py` | Recursive descent over a *mutable* token list. User macros and environments are expanded by splicing tokens, as TeX does. |
 | `state.py` | Everything global to a compilation: options, counters, labels, definitions, diagnostics. |
 | `textdata.py` | Tables for text mode (symbols, accents, colours, lengths) and the URL / image sanitisers. |
+| `lang.py` | [Languages and directions](#languages-and-directions): what a language calls things, how it counts and writes a date, and which way a piece of text is written. |
 | `render.py` | Tree to HTML, one string per top-level block. |
 | `compiler.py` | Runs the pipeline and assembles the result. |
 | `knowledge.py` | What can be suggested: every command, environment and fixed value, with what it inserts, what it means and how common it is. |
@@ -56,14 +57,121 @@ mathtools (`\DeclarePairedDelimiter\abs{\lvert}{\rvert}` and
 | `labels` | `{key: {kind, num, id, title, line, pos}}`. |
 | `macros`, `environments`, `bib` | The names the note defines. |
 | `title`, `stats` | A display title; words, formulas, lines, compile time. |
+| `language`, `dir` | The language the note is in where its text begins (`en` or `he`), and the direction of the note as a whole (`ltr` or `rtl`): the one a block with no letters of its own is written in. |
 
 All offsets are **editor offsets** (UTF-16 code units), converted at the
 boundary, so they can be used directly as positions in the editor.
 
 Options (all optional): `numberSections`, `secNumDepth`, `numberEquations`,
 `equationsWithin`, `theoremsWithin` (`"section"` or `"none"`),
-`sharedTheoremCounter`, `smartQuotes`, `qedSymbol`, `today`, and `preamble`
-(LaTeX whose definitions apply to the note without producing output).
+`sharedTheoremCounter`, `smartQuotes`, `qedSymbol`, `preamble` (LaTeX whose
+definitions apply to the note without producing output), `language` (`"en"`
+or `"he"`: what things are called in a note that does not name its
+language), `direction` (`"ltr"` or `"rtl"`: every block is written that way,
+but for the parts the note turns itself), and what `\today` writes: `today`
+is the text itself, `date` a day (`"2030-04-01"`) to be written in the note's
+language. Without either it is the day of the compilation.
+
+## Languages and directions
+
+A note is in one language at a time, and the language does three things. It
+names what the engine names: "Theorem 1" or "משפט 1", "Proof." or "הוכחה.",
+"Contents", "Figure", the word `\cref` puts before a number. It writes
+`\today`: "April 1, 2030", "1 באפריל 2030". And it counts where LaTeX counts
+with letters: (a), (b) or (א), (ב). `lang.py` has two sets of names, English
+and Hebrew; a note in any other language keeps the English ones.
+
+The language is the first of these that names one: the note itself
+(`\usepackage[hebrew]{babel}`, where the main language is the one `main=`
+names, else the last of the list, or polyglossia's
+`\setmainlanguage{hebrew}`); the shared preamble, in the same words; the
+option `language`; and failing all three, the language most of the note's
+letters are in. What a note says of itself comes first. The option is a
+setting of the application, the same for every note, and a note that
+declares English is not made a Hebrew one by it: it is the language of the
+notes that do not say. From there `\selectlanguage{…}` changes it, and
+`\begin{otherlanguage}{…}`, `\begin{hebrew}` and `\begin{english}` change it
+until they end. A `\selectlanguage` that stands before anything the note
+shows (a word, a formula, a heading) is the note's declaration; one that
+comes later leaves the note in the language it began in. Inside a group or
+an argument it holds to the end of that, as in LaTeX: a footnote in Hebrew
+does not make the note a Hebrew one, and what follows the footnote is named
+in the note's language again. A name that the note redefines
+(`\renewcommand{\proofname}{…}`) is used as redefined, in whichever language.
+
+The note as a whole has a direction, the `dir` of the result: the option
+`direction`; else that of its language, where one was named by the note, the
+preamble or the option; else from the right if most of its letters are.
+
+Every block has a direction of its own, though. A paragraph, a heading, an
+item or a caption is written against what it stands in only if it begins
+with a letter of the other direction and most of its letters agree
+(`lang.facing`). If not, it is written as its surroundings are. So a Hebrew
+sentence that opens with an English name, or quotes a few English words, is
+still a Hebrew sentence; an English paragraph in a Hebrew note starts at the
+left; and a list of words with their translations is not turned item by
+item. The rule cuts both ways: in a note written from the left, a paragraph
+that opens with a Latin word is written from the left, however much Hebrew
+follows. A note that means otherwise says so: `\begin{hebrew}` or
+`\begin{RTL}` around the part, `\setRTL` before it, or its language
+(`\usepackage[hebrew]{babel}`), which makes "from the right" what every
+block is measured against. Commands, keys and formulas are not letters. The
+renderer writes `dir` only where a block differs from what it stands in, so
+a note in one direction carries none besides the `dir` of the result.
+
+The option `direction` takes the measuring away: every block is written the
+way it says, except those the note turns with the commands and environments
+that follow.
+
+- A formula is always set from the left, and is one unit in the line it is in.
+- `\foreignlanguage{…}{…}`, `\texthebrew{…}`, `\textenglish{…}`, `\L{…}`,
+  `\R{…}`, `\LR`, `\RL`, `\LRE` and `\RLE` are words written the other way
+  inside a sentence: a `<span dir>`, which names its language as well where
+  the note does (`lang="fr"`: `lang.LANGUAGE_TAGS` has the tag of every
+  language babel and polyglossia know by name).
+- `\L`, `\R`, `\LR`, `\RL`, `\LRE` and `\RLE` are commands of direction only
+  in a note that has to do with direction (`Parser.directed`). That is a
+  note, or a shared preamble, that holds a letter written from the right;
+  that is set to such a language or to `direction: "rtl"` by the options; or
+  that names such a language or anything of `bidi`, wherever in it and
+  whether or not it is the note's own language: `\usepackage{bidi}`,
+  `\usepackage[hebrew,english]{babel}`, `\setotherlanguage{hebrew}`,
+  `\selectlanguage`, `\foreignlanguage`, `\texthebrew`, the environments
+  `hebrew`, `otherlanguage`, `RTL` and `LTR`, `\setRTL` and `\setLTR`. The
+  text is asked, not what was read of it so far (`lang.mentions_direction`),
+  so a `\begin{RTL}` further down counts; only the commands that name a
+  package, a language or an environment are heard, so the word in
+  `\textbf{RTL}` or `\label{hebrew}` says nothing. Anywhere else `\L` is the
+  letter Ł and the others are not defined, and are reported as any unknown
+  command is, with a hint: an `\R` in a note in English is a set of numbers
+  nobody defined. `\providecommand{\R}{…}` follows from that: it defines
+  `\R` where there is none (for the formulas as well), and is passed over
+  where `\R` is the command, as it is by babel.
+- `\setRTL` and `\setLTR`, and the environments `RTL` and `LTR`, fix the
+  direction of the blocks that follow, whatever their letters.
+- The lines of the title each have their own direction: the title, the
+  authors, the date.
+- `\today` in a language written from the right is one unit, written from
+  the right wherever it stands: "29 בדצמבר 2026" keeps its day, month and
+  year in that order in the middle of an English sentence, and under an
+  English title.
+- The columns of a table run in the direction of the text around it. A cell
+  is aligned as its column says, and its words keep their own direction.
+- The table of contents is a list of the note's, in the note's direction: a
+  heading that is written the other way has its words turned and not its
+  line, so the numbers stay in one column.
+- The name of a theorem, of a proof, of a figure is in the note's language,
+  and written the way that language is, whichever way the block goes: also
+  in a note that is set to Hebrew by the option and holds no Hebrew letter.
+
+A note with no letter written from the right, in no declared language, is
+never measured: `has_rtl(source)` is one scan, and a note in English pays
+nothing more. A note that is measured is read once (`parser.measure_words`):
+every group is matched with its closing brace in one pass beforehand
+(`closing_braces`), so the measuring of a note that leaves a thousand groups
+open is one pass as well. (That is said of the measuring. The parser proper
+still reads such a note again for each group it cannot close, and is held to
+its time by the limits of the next section.)
 
 ## Completion
 

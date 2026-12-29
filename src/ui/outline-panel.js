@@ -18,8 +18,10 @@ export function createOutlinePanel({ onJump }) {
   let items = [];
   let active = -1;
 
-  function update(outline) {
+  /* `dir`: the direction the note is written in. Its outline is written the same way. */
+  function update(outline, dir = 'ltr') {
     entries = Array.isArray(outline) ? outline : [];
+    list.dir = dir === 'rtl' ? 'rtl' : 'ltr';
     const sections = entries.filter((entry) => entry.kind === 'section');
     const top = sections.length > 0 ? Math.min(...sections.map((entry) => entry.level)) : 0;
     let depth = 0;
@@ -30,7 +32,7 @@ export function createOutlinePanel({ onJump }) {
         'button',
         { class: 'outline-go', type: 'button', title: entry.title, onClick: () => onJump(entries[index]) },
         section && entry.number ? h('span', { class: 'outline-number' }, entry.number) : null,
-        h('span', { class: 'outline-title' }, entry.title || (section ? 'Untitled section' : 'Theorem')),
+        h('span', { class: 'outline-title', dir: 'auto' }, entry.title || (section ? 'Untitled section' : 'Theorem')),
       );
       const indent = section ? depth : depth + 1;
       return h('li', {

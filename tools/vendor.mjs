@@ -39,19 +39,178 @@ const WORK = workArg >= 0 ? resolve(argv[workArg + 1]) : mkdtempSync(join(tmpdir
 const INSTALL = !argv.includes('--no-install');
 mkdirSync(WORK, { recursive: true });
 
-/* Where a package as it is published would not work once bundled, the bundle is
- * made from a corrected copy of the one file. Each correction names the package
- * and the version it was written for, and has to apply exactly `times` times:
- * a new version of the package stops the build here, to be looked at again. */
+/* Where a package as it is published would not work once bundled, or does
+ * something wrong that the app cannot get around, the bundle is made from a
+ * corrected copy of the one file. Each correction names the package and the
+ * version it was written for, and each of its edits has to apply exactly
+ * `times` times: a new version of the package stops the build here, to be
+ * looked at again. */
+
+/* Added to @codemirror/view for the two corrections of it below. */
+const ROW_RECTS = [
+  '// [Lemma] Where the text of from..to stands in its row, as the browser has laid it out: lefts and rights,',
+  '// in order and merged. `row` is the two ends of the row in the text. A selection that goes on beyond the',
+  '// row at either end is extended to that side of the editor, by the direction of the line.',
+  'function rowRects(view, from, to, row, openStart, openEnd, ltr, leftSide, rightSide) {',
+  '    let range = view.dom.ownerDocument.createRange(), top = 1e9, bottom = -1e9;',
+  '    let at = view.coordsAtPos(from, from == row.to && from > row.from ? -2 : 2), y = at ? (at.top + at.bottom) / 2 : null;',
+  '    function measure(from, to) {',
+  '        let found = [];',
+  '        if (from >= to)',
+  '            return found;',
+  '        let start = view.domAtPos(from, 1), end = view.domAtPos(to, -1);',
+  '        range.setStart(start.node, start.offset);',
+  '        range.setEnd(end.node, end.offset);',
+  '        for (let rect of range.getClientRects())',
+  '            if (rect.right > rect.left && (y == null || rect.top < y && rect.bottom > y)) {',
+  '                found.push([rect.left, rect.right]);',
+  '                top = Math.min(top, rect.top);',
+  '                bottom = Math.max(bottom, rect.bottom);',
+  '            }',
+  '        return found;',
+  '    }',
+  '    let found = measure(from, to);',
+  '    if (openStart || openEnd) {',
+  '        let whole = measure(row.from, row.to);',
+  '        let left = whole.length ? Math.min(...whole.map(r => r[0])) : at ? at.left : null;',
+  '        let right = whole.length ? Math.max(...whole.map(r => r[1])) : at ? at.right : null;',
+  '        if (left != null && (ltr ? openStart : openEnd) && leftSide < left)',
+  '            found.push([leftSide, left]);',
+  '        if (right != null && (ltr ? openEnd : openStart) && right < rightSide)',
+  '            found.push([right, rightSide]);',
+  '    }',
+  '    found.sort((a, b) => a[0] - b[0]);',
+  '    let horizontal = [];',
+  '    for (let [left, right] of found) {',
+  '        let last = horizontal.length - 1;',
+  '        if (last > 0 && left <= horizontal[last] + 0.5)',
+  '            horizontal[last] = Math.max(horizontal[last], right);',
+  '        else',
+  '            horizontal.push(left, right);',
+  '    }',
+  '    // Nothing of the row is selected (the selection ends where the row begins): a piece without width,',
+  '    // which says where the row is and paints nothing.',
+  '    if (at && !horizontal.length)',
+  '        horizontal.push(at.left, at.left);',
+  '    if (at && top > bottom) {',
+  '        top = at.top;',
+  '        bottom = at.bottom;',
+  '    }',
+  '    return { top, bottom, horizontal };',
+  '}',
+].join('\n');
+const ROW_IN_TEXT = [
+  '// [Lemma] The two ends, in the text, of the row that from and to are on. The positions at the two edges of',
+  '// a row on the screen are its ends only where the row is written one way, the way of its line. In any other',
+  '// line they are looked for by where the text stands: what comes before the row is above y, what comes after',
+  '// it is below.',
+  'function rowInText(view, inside, from, to, y) {',
+  '    let line = view.state.doc.lineAt(from), order = view.bidiSpans(line);',
+  '    if (order.length < 2 && (!order.length || order[0].dir == view.textDirectionAt(line.from)))',
+  '        return { from, to };',
+  '    let above = (pos) => { let at = view.coordsAtPos(pos, 1); return !at || at.bottom <= y; };',
+  '    let below = (pos) => { let at = view.coordsAtPos(pos, -1); return !at || at.top >= y; };',
+  '    for (let low = inside.from; low < from;) {',
+  '        let mid = (low + from) >> 1;',
+  '        if (above(mid))',
+  '            low = mid + 1;',
+  '        else',
+  '            from = mid;',
+  '    }',
+  '    for (let high = inside.to; high > to;) {',
+  '        let mid = (to + high + 1) >> 1;',
+  '        if (below(mid))',
+  '            high = mid - 1;',
+  '        else',
+  '            to = mid;',
+  '    }',
+  '    return { from, to };',
+  '}',
+].join('\n');
+
 const CORRECTIONS = [
   {
     package: '@replit/codemirror-emacs',
     version: '6.1.0',
     file: 'dist/index.js',
     why: 'the two calls that fill its table of keys and of commands are marked as free of side effects, so a bundler drops them and no Emacs key does anything',
-    find: /\/\*@__PURE__\*\/(EmacsHandler\.(?:bindKey|addCommands)\()/g,
-    replace: '$1',
-    times: 2,
+    what: 'The marks are taken off',
+    edits: [{ find: /\/\*@__PURE__\*\/(EmacsHandler\.(?:bindKey|addCommands)\()/g, replace: '$1', times: 2 }],
+  },
+  {
+    package: '@codemirror/view',
+    version: '6.44.5',
+    file: 'dist/index.js',
+    why: 'where it paints a selection, it reckons the place of the selected text from the two ends of each piece of a line that is written one way. In a line that is written both ways the reckoning fails in three ways: it stops at the first piece that begins behind the selection, as if the pieces came in the order of the text (they come in the order of the screen: words from the right with a number or a formula among them come last piece first); it has the space at which a row is broken stand where the browser does not put it; and a selection that goes on beyond the row is extended to the sides by the direction of the editor, not of the line. Hebrew words beside a formula were painted in part or not at all, a Hebrew word at the end of a broken row was not painted, and a selection that ended where a line of Hebrew begins painted the whole of that line (tests/e2e/browser.mjs selects such text)',
+    what: 'In a line that is written both ways, or the other way than the line itself, the browser is asked where the selected text of a row stands (a function `rowRects` is added), and the sides a selection is extended to are those of the line it is in; a line from the left that is written from the left is painted as before',
+    edits: [
+      { find: /function rectanglesForRange\(view, className, range\) \{/g, replace: `${ROW_RECTS}\n$&`, times: 1 },
+      {
+        find: /(function drawForLine\(from, to, line\) \{\s+let top = 1e9, bottom = -1e9, horizontal = \[\];)/g,
+        replace: '$1\n        let ltr = view.textDirectionAt(line.from) == Direction.LTR;',
+        times: 1,
+      },
+      {
+        find: /for \(let span of view\.bidiSpans\(docLine\)\) \{(\s+let spanFrom = span\.from \+ docLine\.from, spanTo = span\.to \+ docLine\.from;)/g,
+        replace: [
+          'let order = view.bidiSpans(docLine);',
+          '                    if (order.length > 1 || order.length == 1 && order[0].dir != (ltr ? Direction.LTR : Direction.RTL)) {',
+          '                        let rowTo = Math.min(endPos, docLine.to);',
+          '                        let found = rowRects(view, pos, rowTo, line, from == null && pos <= start, to == null && rowTo >= end, ltr, leftSide, rightSide);',
+          '                        top = Math.min(top, found.top);',
+          '                        bottom = Math.max(bottom, found.bottom);',
+          '                        horizontal.push(...found.horizontal);',
+          '                        order = [];',
+          '                    }',
+          '                    for (let span of order) {$1',
+        ].join('\n'),
+        times: 1,
+      },
+      {
+        find: /(if \(horizontal\.length == 0\)\s+addSpan\(start, from == null, end, to == null, )view\.textDirection\);/g,
+        replace: '$1ltr ? Direction.LTR : Direction.RTL);',
+        times: 1,
+      },
+    ],
+  },
+  {
+    package: '@codemirror/view',
+    version: '6.44.5',
+    file: 'dist/index.js',
+    why: 'where long lines are wrapped, it takes the positions at the two edges of a row on the screen for the two ends of the row in the text. In a row that begins or ends with a part written the other way they are not: a line of English that ends with a Hebrew word ends, on the screen, where that word begins. A selection that reached such a part was painted without it or not at all (a command at the beginning of a line of Hebrew, a formula at its end), and End went to the beginning of a formula that ends a line of Hebrew instead of the end of the line (tests/e2e/browser.mjs does both)',
+    what: 'In a line that is written both ways, or the other way than the line itself, the ends of a row are looked for by where the text stands (a function `rowInText` is added, and called where a selection is painted and where the cursor goes to the end of a row), and the row of the end of a line is that of its last character, as the row of its beginning is that of its first; a line written one way, its own, is read as before',
+    edits: [
+      { find: /function wrappedLine\(view, pos, side, inside\) \{/g, replace: `${ROW_IN_TEXT}\n$&`, times: 1 },
+      // At the end of a line there is no character after, and at its beginning none before: the browser is
+      // asked for the one there is. (Asked for the place itself, it answers with the row on which a run
+      // written the other way began, where that is not the row it ends on, and the other way round.)
+      {
+        find: /(function wrappedLine\(view, pos, side, inside\) \{\s+let coords = view\.coordsAtPos\(pos, )side \* 2\);/g,
+        replace: '$1(inside.from == inside.to ? side : pos == inside.to ? -1 : pos == inside.from ? 1 : side) * 2);',
+        times: 1,
+      },
+      {
+        find: /view\.coordsAtPos\(start\.assoc < 0 && start\.head > block\.from \? start\.head - 1 : start\.head\)/g,
+        replace: 'view.coordsAtPos((start.assoc < 0 || start.head == block.to) && start.head > block.from ? start.head - 1 : start.head)',
+        times: 1,
+      },
+      {
+        find: /return (\{ from: Math\.max\(inside\.from, Math\.min\(left, right\)\), to: Math\.min\(inside\.to, Math\.max\(left, right\)\) \});/g,
+        replace: 'let ends = $1;\n    return rowInText(view, inside, ends.from, ends.to, y);',
+        times: 1,
+      },
+      {
+        find: /(y: \(coords\.top \+ coords\.bottom\) \/ 2 \}\);\s+if \(pos\))\s+return EditorSelection\.cursor\(pos\.pos, pos\.assoc\);/g,
+        replace: [
+          '$1 {',
+          '            let row = rowInText(view, block, pos.pos, pos.pos, (coords.top + coords.bottom) / 2);',
+          '            let end = forward ? row.to : row.from;',
+          '            return end == pos.pos ? EditorSelection.cursor(pos.pos, pos.assoc) : EditorSelection.cursor(end, forward ? -1 : 1);',
+          '        }',
+        ].join('\n'),
+        times: 1,
+      },
+    ],
   },
 ];
 
@@ -79,18 +238,28 @@ const applied = new Map(CORRECTIONS.map((fix) => [fix, 0]));
 const corrections = {
   name: 'corrections',
   setup(build) {
+    // A file is given to the bundler once, with all that is corrected in it, in the order of the list.
+    const files = new Map();
     for (const fix of CORRECTIONS) {
       if (pkg(fix.package).version !== fix.version) {
         throw new Error(`${fix.package} is ${pkg(fix.package).version}: the correction written for ${fix.version} has to be looked at again (${fix.why})`);
       }
       const path = join(modules, fix.package, fix.file);
+      files.set(path, [...(files.get(path) ?? []), fix]);
+    }
+    for (const [path, fixes] of files) {
       const filter = new RegExp(`${path.replace(/[\\/]/g, '[\\\\/]').replace(/[.+*?^$(){}|]/g, '\\$&')}$`);
       build.onLoad({ filter }, () => {
-        const source = readFileSync(path, 'utf8');
-        const found = (source.match(fix.find) ?? []).length;
-        if (found !== fix.times) throw new Error(`${fix.package}/${fix.file}: the correction applies ${found} times, not ${fix.times}`);
-        applied.set(fix, applied.get(fix) + 1);
-        return { contents: source.replace(fix.find, fix.replace), loader: 'js' };
+        let source = readFileSync(path, 'utf8');
+        for (const fix of fixes) {
+          for (const { find, replace, times } of fix.edits) {
+            const found = (source.match(find) ?? []).length;
+            if (found !== times) throw new Error(`${fix.package}/${fix.file}: a correction applies ${found} times, not ${times} (${fix.what})`);
+            source = source.replace(find, replace);
+          }
+          applied.set(fix, applied.get(fix) + 1);
+        }
+        return { contents: source, loader: 'js' };
       });
     }
   },
@@ -180,7 +349,7 @@ for (const name of names) {
 }
 readme += '\nLicence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).\n';
 readme += '\n## Corrections\n\nA bundle is made from the package as it is published, but for these (see `CORRECTIONS` in `tools/vendor.mjs`):\n\n';
-for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. The marks are taken off, and nothing else is changed.\n`;
+for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. ${fix.what}, and nothing else is changed.\n`;
 writeFileSync(join(OUT, 'README.md'), readme);
 writeFileSync(join(OUT, 'THIRD-PARTY-LICENSES.md'), licences);
 

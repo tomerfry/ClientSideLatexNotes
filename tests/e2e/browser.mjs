@@ -841,7 +841,8 @@ try {
     await page.keyboard.press('Delete');
     await trash.getByRole('button', { name: /for good$/ }).click();
     const question = page.getByRole('dialog');
-    assert.match(await question.innerText(), /Delete .Group theory. for good\?/);
+    // The name is set apart from the sentence around it: a name in Hebrew keeps the question mark at the end.
+    assert.match(await question.innerText(), /Delete \u201c\u2068Group theory\u2069\u201d for good\?/);
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel', 'the answer that changes nothing has the focus');
     await page.keyboard.press('Enter');
     assert.equal(await question.count(), 0);
@@ -1049,7 +1050,7 @@ try {
     await there((app) => app.library.flush());           // what the other tab wrote is stored first
     await lemma((app) => app.library.flush());
     await toast('was not deleted').waitFor({ timeout: STEP_TIMEOUT });
-    assert.match(await toast('was not deleted').innerText(), /\u201cDropped in\u201d was not deleted: another tab has written in it since\./);
+    assert.match(await toast('was not deleted').innerText(), /\u201c\u2068Dropped in\u2069\u201d was not deleted: another tab has written in it since\./);
     assert.match((await here()).text, /Written after it was taken back\.$/, 'it is back here, as the other tab wrote it');
     assert.equal((await here()).trashed, null);
     assert.ok((await rowNames()).includes('Dropped in'));
@@ -1506,7 +1507,7 @@ try {
 
     // "Defaults" puts back what is in sight: under a search, the rows that the search shows.
     await row('editor.lineNumbers').locator('.switch').click();
-    await tab.locator('.settings-search').fill('line numbers');
+    await tab.locator('.settings-search').fill('line numbers gutter');
     assert.deepEqual(await shown(), ['editor.lineNumbers']);
     const defaults = tab.locator('.settings-category[aria-label="Editor"] .settings-restore');
     assert.equal(await defaults.getAttribute('title'), 'Put the 1 setting of Editor shown here back to its default');
@@ -2006,6 +2007,493 @@ try {
     assert.equal(await selected(), lines.length);
     await tab.keyboard.type('x');
     assert.equal(await text(), 'x');
+    await visitor.close();
+  });
+
+  /* ── Hebrew: a note written from the right ── */
+  const hebrewNote = async (viewport) => {
+    const visited = await visit(viewport);
+    const { tab } = visited;
+    const more = tab.getByRole('button', { name: 'More about notes' });
+    if (!(await more.isVisible())) await tab.locator('#sidebar-toggle').click();   // a drawer, on a narrow screen: its list is filled when it opens
+    await tab.locator('.note-row').first().waitFor({ timeout: STEP_TIMEOUT });
+    await more.click();
+    await tab.locator('.menu-item', { hasText: 'Open the example in Hebrew' }).click();
+    const sheet = tab.locator('.preview-host .page');
+    await until(() => sheet.getAttribute('dir'), (dir) => dir === 'rtl', 'the note to be set from the right');
+    await until(() => sheet.locator('.tex:not(.tex-done)').count(), (count) => count === 0, 'every formula to be typeset');
+    assert.equal(await sheet.locator('.tex-failed').count(), 0);
+    return { ...visited, sheet };
+  };
+
+  await step('a note in Hebrew is set from the right, with the names Hebrew has for things', async () => {
+    const { visitor, tab, app, sheet } = await hebrewNote();
+    assert.equal(await sheet.locator('.doc').getAttribute('lang'), 'he');
+    assert.equal(await sheet.locator('.doc-title').innerText(), 'רציפות במידה שווה');
+    assert.match(await tab.title(), /^רציפות במידה שווה/);
+    assert.equal(await sheet.locator('.toc-title').innerText(), 'תוכן העניינים');
+    assert.match(await sheet.locator('.doc-date').innerText(), /^\d{1,2} ב[א-ת]+ \d{4}$/);
+    assert.deepEqual(await sheet.locator('.thm-name').allInnerTexts(), ['הגדרה 1', 'משפט 1', 'הערה 1']);
+    assert.equal(await sheet.locator('.proof-head').innerText(), 'הוכחה.');
+    assert.deepEqual(await sheet.locator('.lvl-2 > li > .item-label').allInnerTexts(), ['(א)', '(ב)']);
+    assert.match(await sheet.locator('a.ref', { hasText: 'משפט' }).first().innerText(), /^משפט\s1$/);
+    await until(() => tab.locator('#status-problems').innerText(), (text) => /No problems/.test(text), 'the note to compile cleanly');
+
+    // Where things stand: what a line begins with is on the right.
+    const box = (selector, nth = 0) => sheet.locator(selector).nth(nth).boundingBox();
+    const heading = await box('h2.sec');
+    const number = await box('h2.sec > .sec-num');
+    assert.ok(Math.abs((number.x + number.width) - (heading.x + heading.width)) < 1, 'the number of a section is where its line begins');
+    const theorem = sheet.locator('.thm').first();
+    assert.deepEqual(await theorem.evaluate((element) => [getComputedStyle(element).borderRightWidth, getComputedStyle(element).borderLeftWidth]), ['3px', '0px']);
+    const label = await box('.lvl-1 > li > .item-label');
+    const body = await box('.lvl-1 > li > .item-body');
+    assert.ok(label.x >= body.x + body.width - 1, 'the number of an item is to the right of the item');
+    const cells = sheet.locator('.tabular tr').first().locator('td');
+    assert.equal(await cells.first().innerText(), 'פונקציה');
+    assert.ok((await cells.first().boundingBox()).x > (await cells.last().boundingBox()).x, 'the first column is the one on the right');
+    const marker = await box('.marker');
+    const sheetBox = await sheet.boundingBox();
+    assert.ok(marker.x > sheetBox.x + sheetBox.width / 2, 'the bar beside the block being edited');
+
+    // A formula is not turned round: its parts stand from the left, and its number where the line ends.
+    const formula = sheet.locator('p > .tex').first();
+    assert.equal(await formula.evaluate((element) => getComputedStyle(element).direction), 'ltr');
+    assert.equal(await formula.evaluate((element) => getComputedStyle(element.parentElement).direction), 'rtl');
+    const parts = await formula.locator('.katex-html .mord, .katex-html .mrel').evaluateAll((spans) => spans.map((span) => [span.textContent, span.getBoundingClientRect().left]));
+    assert.ok(parts.length >= 3 && parts.every(([, left], index) => index === 0 || left >= parts[index - 1][1] - 0.5), JSON.stringify(parts));
+    const display = sheet.locator('#eq-1');
+    assert.equal(await display.locator('.katex-display.leqno').count(), 1);
+    const tag = await display.locator('.katex-tag').boundingBox();
+    const whole = await display.boundingBox();
+    assert.ok(tag.x - whole.x < 8, 'the number of an equation is on the left');
+    assert.match(await display.locator('.katex-html .text').first().innerText(), /אבל/);
+
+    // What is written in English in it is set from the left, block by block.
+    const english = sheet.locator('h2.sec[dir="ltr"]');
+    assert.match(await english.innerText(), /English, in the same note/);
+    const englishNumber = await english.locator('.sec-num').boundingBox();
+    assert.ok(Math.abs(englishNumber.x - (await english.boundingBox()).x) < 1);
+    assert.equal(await sheet.locator('p[dir="ltr"]').count(), 1);
+    assert.equal(await sheet.locator('p[dir="ltr"] span[dir="rtl"][lang="he"]').innerText(), 'משפט שלם בעברית');
+    // In the contents its line is a line of the list: the number in the column of the numbers, the words from the left.
+    assert.equal(await sheet.locator('.toc li[dir]').count(), 0);
+    assert.equal(await sheet.locator('.toc li span[dir="ltr"]').innerText(), 'English, in the same note');
+    const numbers = await sheet.locator('.toc .toc-num').evaluateAll((all) => all.map((number) => Math.round(number.getBoundingClientRect().right)));
+    assert.ok(numbers.length === 4 && numbers.every((right) => right === numbers[0]), JSON.stringify(numbers));
+
+    // The outline is written as the note is, and the list of notes shows the name as it reads.
+    await tab.getByRole('tab', { name: 'Outline' }).click();
+    assert.equal(await tab.locator('.outline-list').getAttribute('dir'), 'rtl');
+    const entry = tab.locator('.outline-go').first();
+    assert.ok((await entry.locator('.outline-number').boundingBox()).x > (await entry.locator('.outline-title').boundingBox()).x);
+    await tab.getByRole('tab', { name: 'Notes' }).click();
+    const name = tab.locator('.note-name', { hasText: 'רציפות במידה שווה' });
+    assert.equal(await name.evaluate((element) => getComputedStyle(element).direction), 'rtl');
+    assert.equal(await tab.locator('.note-name', { hasText: 'Welcome to Lemma' }).evaluate((element) => getComputedStyle(element).direction), 'ltr');
+    await picture2(tab, 'hebrew');
+
+    // Asked for in so many words, the language and the direction are what was asked for.
+    await app((lemma) => lemma.settings.set('document.language', 'en'));
+    await until(() => sheet.locator('.thm-name').first().innerText(), (text) => text === 'Definition 1', 'the names to be English');
+    assert.equal(await sheet.getAttribute('dir'), 'ltr');
+    assert.ok(await sheet.locator('.doc > [dir="rtl"]').count() > 8, 'each block is still written from its own side');
+    assert.equal(await sheet.locator('h2.sec[dir="ltr"]').count(), 0);
+    assert.equal(await sheet.locator('#eq-1 .katex-display.leqno').count(), 0, 'and the number of an equation is on the right again');
+    await app((lemma) => { lemma.settings.reset('document.language'); lemma.settings.set('document.direction', 'ltr'); });
+    await until(() => sheet.locator('.doc > [dir], .doc p[dir], .doc li[dir], .doc table[dir]').count(), (count) => count === 0, 'every block to be set from the left');
+    assert.equal(await sheet.getAttribute('dir'), 'ltr');
+    // A name in Hebrew still reads from the right, where it stands.
+    assert.equal(await sheet.locator('.thm-head').first().getAttribute('dir'), 'rtl');
+    assert.equal(await sheet.locator('.thm-name').first().innerText(), 'הגדרה 1');
+    await app((lemma) => lemma.settings.reset('document.direction'));
+    await until(() => sheet.getAttribute('dir'), (dir) => dir === 'rtl', 'the note to be set from the right again');
+    await visitor.close();
+  });
+
+  await step('in the source a line of Hebrew is written from the right, and its formulas and commands keep their order', async () => {
+    const { visitor, tab, app, sheet } = await hebrewNote();
+    const lines = () => tab.locator('.cm-line').evaluateAll((all) => all.map((line) => [line.getAttribute('dir'), line.textContent]));
+    const shown = await lines();
+    const of = (start) => shown.find(([, text]) => text.startsWith(start));
+    assert.deepEqual(of('% A note in Hebrew')[0], null);
+    assert.equal(of('\\title{רציפות')[0], 'rtl');
+    assert.equal(of('\\author{Lemma}')[0], null);
+    assert.equal(of('תהי $f')[0], 'rtl');
+    assert.equal(of('\\begin{definition}[רציפות')[0], 'rtl');
+    assert.equal(of('  |x - y| < \\delta')[0], null, 'a line of a formula is written from the left');
+    const isolated = await tab.locator('.cm-line[dir="rtl"] .cm-ltr').allInnerTexts();
+    for (const part of ['\\title', '$f \\colon I \\to \\mathbb{R}$', '$I$', '\\emph', '\\begin{definition}', '\\label{def:uniform}']) {
+      assert.ok(isolated.includes(part), `${part} keeps its order: ${JSON.stringify(isolated.slice(0, 12))}`);
+    }
+    assert.deepEqual(await tab.locator('.cm-ltr').first().evaluate((part) => [getComputedStyle(part).direction, getComputedStyle(part).unicodeBidi]), ['ltr', 'isolate']);
+
+    // On the screen: the words run to the left, the formula between them to the right.
+    const places = await app((lemma) => {
+      const { view } = lemma.editor;
+      const text = view.state.doc.toString();
+      const left = (pos, side) => view.coordsAtPos(pos, side).left;
+      const formula = text.indexOf('$f \\colon');
+      const close = text.indexOf('$', formula + 1);
+      const first = text.indexOf('תהי');
+      const next = text.indexOf('פונקציה', close);
+      return { open: left(formula, 1), close: left(close, 1), first: left(first, 1), firstEnd: left(first + 3, -1), next: left(next, 1) };
+    });
+    assert.ok(places.open < places.close, `the formula reads from the left: ${JSON.stringify(places)}`);
+    assert.ok(places.first > places.firstEnd, 'a Hebrew word reads from the right');
+    assert.ok(places.first > places.close && places.next < places.open, 'and the formula stands between the word before it and the word after');
+
+    // Typed, not loaded: a new line of Hebrew turns as it is written, and the note follows.
+    await tab.getByRole('button', { name: 'New note', exact: true }).click();
+    await until(() => app((lemma) => lemma.editor.text), (text) => text === '', 'an empty note');
+    await tab.keyboard.type('Words in English come first.', { delay: 5 });
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.type('שלום לכולם, הנה נוסחה: $a^2 + b^2', { delay: 5 });
+    assert.equal(await app((lemma) => lemma.editor.text), 'Words in English come first.\n\nשלום לכולם, הנה נוסחה: $a^2 + b^2$', 'the editor closed the formula as it always does');
+    assert.deepEqual((await lines()).map(([dir]) => dir), [null, null, 'rtl']);
+    assert.deepEqual(await tab.locator('.cm-line[dir="rtl"] .cm-ltr').allInnerTexts(), ['$a^2 + b^2$']);
+    await until(() => sheet.locator('p').evaluateAll((all) => all.map((p) => p.getAttribute('dir'))), (dirs) => dirs.length === 2 && dirs[1] === 'rtl' && dirs[0] === null,
+      'the Hebrew paragraph of an English note to be set from the right');
+    assert.equal(await sheet.getAttribute('dir'), 'ltr');
+    assert.equal(await sheet.locator('.doc').getAttribute('lang'), 'en');
+    // More Hebrew than English: the note is a Hebrew one now, and the English paragraph the odd one out.
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.type(' ועוד כמה מילים בעברית, כדי שרוב המילים בפתק יהיו בעברית.', { delay: 2 });
+    await until(() => sheet.getAttribute('dir'), (dir) => dir === 'rtl', 'the note to turn');
+    await until(() => sheet.locator('p').evaluateAll((all) => all.map((p) => p.getAttribute('dir'))), (dirs) => dirs[0] === 'ltr' && dirs[1] === null, 'the English paragraph to say so');
+    assert.equal(await sheet.locator('.doc').getAttribute('lang'), 'he');
+
+    // The setting: every line from one side.
+    await app((lemma) => lemma.settings.set('editor.direction', 'rtl'));
+    await until(() => tab.locator('.cm-content').getAttribute('dir'), (dir) => dir === 'rtl', 'the editor to be written from the right');
+    assert.equal(await tab.locator('.cm-line[dir]').count(), 0);
+    assert.equal(await tab.locator('.cm-line').first().evaluate((line) => getComputedStyle(line).direction), 'rtl');
+    await app((lemma) => lemma.settings.set('editor.direction', 'ltr'));
+    await until(() => tab.locator('.cm-content').getAttribute('dir'), (dir) => dir === null, 'the editor to be written from the left');
+    assert.equal(await tab.locator('.cm-line[dir], .cm-ltr').count(), 0);
+    await app((lemma) => lemma.settings.reset('editor.direction'));
+    await until(() => tab.locator('.cm-line[dir="rtl"]').count(), (count) => count === 1, 'each line to find its own side again');
+    await visitor.close();
+  });
+
+  await step('in the source: Hebrew in a line from the left, in a comment, and in a line too long to be shown whole', async () => {
+    const { visitor, tab, app } = await visit();
+    const write = (text) => tab.evaluate((insert) => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } });
+    }, text);
+    const lines = () => tab.locator('.cm-line').evaluateAll((all) => all.map((line) => [line.getAttribute('dir'), [...line.querySelectorAll('.cm-ltr')].map((part) => part.textContent)]));
+
+    // A line of English is not turned, and the formula between two Hebrew words of it is not turned with them.
+    await write('We write שלום $-1$ עולם in an English line.\n% הערה בעברית עם \\ref{thm:a} ועם $x > 0$\nplain');
+    await until(lines, (shown) => shown.length === 3 && shown[0][1].length === 1, 'the lines to be laid out');
+    assert.deepEqual(await lines(), [[null, ['$-1$']], ['rtl', ['\\ref{thm:a}', '$x > 0$']], [null, []]]);
+    const [minus, one] = await app((lemma) => {
+      const { view } = lemma.editor;
+      const at = view.state.doc.toString().indexOf('-1');
+      return [view.coordsAtPos(at, 1).left, view.coordsAtPos(at + 1, 1).left];
+    });
+    assert.ok(minus < one, `the sign stands before its number: ${minus}, ${one}`);
+
+    // A line too long to be shown whole is drawn in pieces. Each piece is not a line to lay out again:
+    // that gave the editor every part twice, and it stopped asking.
+    await app((lemma) => lemma.settings.set('editor.wordWrap', false));
+    const unit = 'לפי משפט \\ref{thm:a} מתקיים $x>0$ ולכן ';
+    await write(`${unit.repeat(150)}\n\nשורה $y$ קצרה`);
+    await until(() => tab.locator('.cm-line[dir="rtl"]').count(), (count) => count === 2, 'the long line and the short one to be laid out');
+    assert.ok(await app((lemma) => lemma.editor.view.visibleRanges.length) >= 2, 'the long line is drawn in pieces');
+    await app((lemma) => lemma.editor.view.dispatch({ selection: { anchor: 3000 }, scrollIntoView: true }));
+    await app((lemma) => {
+      const { view } = lemma.editor;
+      view.dispatch({ changes: { from: view.state.doc.length, insert: '\nעוד $z$ שורה' } });
+    });
+    await until(lines, (shown) => shown.length === 4 && shown[3][0] === 'rtl', 'a line written after it to be laid out as well');
+    const shown = await lines();
+    assert.deepEqual(shown.slice(1), [[null, []], ['rtl', ['$y$']], ['rtl', ['$z$']]]);
+    assert.ok(shown[0][1].length >= 2 && shown[0][1].every((part) => part === '\\ref{thm:a}' || part === '$x>0$'), JSON.stringify(shown[0][1].slice(0, 6)));
+    await visitor.close();
+  });
+
+  await step('in the source: what is selected in a line written both ways is what is painted, Home and End go to the ends of the row, the cursor keeps to the order of the screen, and a line of % signs is a line', async () => {
+    const { visitor, tab, app } = await visit();
+    const write = (text) => tab.evaluate((insert) => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, selection: { anchor: 0 } });
+      view.focus();
+    }, text);
+    /* Select the note from a to b, and wait until just that is painted as selected: every letter of it,
+       and no other letter. (The editor paints the selection itself, a moment after it is made.) */
+    const paint = async (a, b, what) => {
+      await tab.evaluate(([anchor, to]) => globalThis.lemma.editor.view.dispatch({ selection: { anchor, head: to } }), [a, b]);
+      await until(() => tab.evaluate(([from, to]) => {
+        const { view } = globalThis.lemma.editor;
+        const boxes = [...view.dom.querySelectorAll('.cm-selectionLayer .cm-selectionBackground')].map((box) => box.getBoundingClientRect());
+        const wrong = [0, 0, 0];
+        for (let pos = 0; pos < view.state.doc.length; pos += 1) {
+          const letter = view.coordsForChar(pos);
+          if (!letter || letter.right - letter.left < 1) continue;
+          const [x, y] = [(letter.left + letter.right) / 2, (letter.top + letter.bottom) / 2];
+          const inside = boxes.some((box) => x >= box.left - 0.5 && x <= box.right + 0.5 && y >= box.top - 0.5 && y <= box.bottom + 0.5);
+          if (pos >= from && pos < to) wrong[inside ? 2 : 0] += 1;
+          else if (inside) wrong[1] += 1;
+        }
+        return wrong;
+      }, [a, b]), ([missed, others, shown]) => missed === 0 && others === 0 && (shown > 0 || a === b), `${what} to be painted as selected, and nothing else: [selected and not painted, painted and not selected, painted]`);
+    };
+    /* Put the cursor at a place and press a key: where the cursor is then. */
+    const press = async (at, key) => {
+      await tab.evaluate((anchor) => { const { view } = globalThis.lemma.editor; view.dispatch({ selection: { anchor } }); view.focus(); }, at);
+      await tab.keyboard.press(key);
+      return tab.evaluate(() => globalThis.lemma.editor.view.state.selection.main.head);
+    };
+
+    // The editor paints a selection itself, and reckoned where the selected text stands from the two
+    // ends of each piece of a line that is written one way. In a line written both ways that fails
+    // (vendor/README.md): Hebrew words with a formula or a number among them come last piece first,
+    // and the first piece behind the selection ended the painting; a line begins on the screen where
+    // its first words end if they are written the other way.
+    const mixed = [
+      'We call פונקציה $f(x)$ רציפה continuous on the line.',
+      'Numbers only: שלום 123 עולם and on.',
+      'The word for peace is שלום',
+      'שלום is the word for peace',
+      '\\item פריט ראשון ברשימה',
+      'לכן $x > 0$',
+      'plain',
+    ];
+    const text = mixed.join('\n');
+    const starts = mixed.map((unused, index) => mixed.slice(0, index).join('\n').length + (index ? 1 : 0));
+    await write(text);
+    await until(() => tab.locator('.cm-ltr').allInnerTexts(), (parts) => parts.join() === '$f(x)$,\\item,$x > 0$', 'the lines to be laid out');
+    assert.deepEqual(await tab.locator('.cm-line').evaluateAll((all) => all.map((one) => one.getAttribute('dir'))), [null, null, null, null, 'rtl', 'rtl', null]);
+    for (const words of ['פונקציה', 'רציפה', 'call פונקציה $f(x', '$f(x)$', 'שלום 123 עולם', 'only: שלום 12', 'peace is שלום', 'שלום is', '\\item', 'item פריט', '$x > 0$', 'לכן $x']) {
+      const from = text.indexOf(words);
+      assert.equal(text.indexOf(words, from + 1), -1, `“${words}” is in the note once`);
+      await paint(from, from + words.length, `“${words}”`);
+    }
+    for (const [index, line] of mixed.entries()) {
+      // A line with the break at its end: the selection ends where the next line begins, and nothing
+      // of that line is selected. (The whole of a line of Hebrew was painted there.)
+      if (index + 1 < mixed.length) await paint(starts[index], starts[index + 1], `the line “${line}” and its end`);
+      // From the end of a line to the end of the note, and from its beginning to the end of the line.
+      await paint(starts[index] + line.length, text.length, `what follows “${line}”`);
+      await paint(0, starts[index] + line.length, `the note down to the end of “${line}”`);
+      // Home and End, from inside the line: its two ends in the text, wherever those are on the screen.
+      assert.equal(await press(starts[index] + 3, 'End'), starts[index] + line.length, `End goes to the end of “${line}”`);
+      assert.equal(await press(starts[index] + 3, 'Home'), starts[index], `Home goes to the beginning of “${line}”`);
+    }
+
+    // A line too long for one row is broken, and the space it is broken at goes to the end of its row,
+    // whatever is written on either side of it: not where the editor reckons it. One line of English
+    // with a Hebrew sentence in it, one of Hebrew with an English one, each broken inside the sentence.
+    const long = [
+      `${'word '.repeat(40)}${'שלום עולם '.repeat(12)}${'word '.repeat(40)}end`,
+      `${'מילה '.repeat(40)}${'some words '.repeat(12)}${'מילה '.repeat(40)}סוף`,
+    ];
+    for (const line of long) {
+      await write(`first\n${line}\nlast`);
+      const rows = await until(() => tab.evaluate((length) => {
+        const { view } = globalThis.lemma.editor;
+        const found = [];
+        for (let at = 0; at < length; at += 1) {
+          const letter = view.coordsForChar(6 + at);
+          if (!letter) return [];
+          const row = found[found.length - 1];
+          if (row && Math.abs(row.top - letter.top) < 6) row.to = 6 + at + 1;
+          else found.push({ top: letter.top, from: 6 + at, to: 6 + at + 1 });
+        }
+        return found.map((row) => [row.from, row.to]);
+      }, line.length), (found) => found.length >= 4, 'the long line to be broken into rows');
+      assert.equal(await tab.locator('.cm-line').nth(1).getAttribute('dir'), line.startsWith('word') ? null : 'rtl');
+      await paint(6, 6 + line.length, 'the long line');
+      await paint(2, 6 + line.length + 3, 'the long line and what is around it');
+      // (The last row may be a word: the rows that are long enough to have a middle are the ones looked at.)
+      const whole = rows.filter(([from, to]) => to - from >= 20);
+      assert.ok(whole.length >= rows.length - 1 && whole.length >= 4, `${whole.length} of ${rows.length} rows`);
+      for (const [from, to] of whole) {
+        await paint(from + 5, to, 'a row from its sixth letter to its end');
+        await paint(from, to - 5, 'a row but for its last letters');
+        await paint(from + 9, Math.min(to + 14, 6 + line.length), 'the end of a row and the beginning of the next');
+        assert.equal(await press(from + 7, 'End'), to, 'End goes to the end of the row in the text');
+        assert.equal(await press(from + 7, 'Home'), from, 'Home goes to the beginning of the row in the text');
+      }
+    }
+
+    // In a line from the right, a command between words from the left is one piece with them. The
+    // editor is told so: left to find it out, it sent the cursor through the pieces the wrong way.
+    const line = 'משפט (Theorem \\ref{thm:main} below) הוא העיקר של הפרק הזה כולו';
+    await write(`${line}\n\nplain`);
+    await until(() => tab.locator('.cm-line[dir="rtl"] .cm-ltr').allInnerTexts(), (parts) => parts.join() === 'Theorem \\ref{thm:main} below', 'the stretch from the left to be one piece');
+    const head = () => app((lemma) => {
+      const { view } = lemma.editor;
+      const { head: at, assoc } = view.state.selection.main;
+      const place = view.coordsAtPos(at, assoc || 1);
+      return [at, Math.round(place.left), Math.round(place.top)];
+    });
+    const stops = [await head()];
+    for (let press = 0; press < line.length; press += 1) {
+      await tab.keyboard.press('ArrowLeft');
+      stops.push(await head());
+    }
+    assert.deepEqual(stops.map(([at]) => at).sort((a, b) => a - b), Array.from({ length: line.length + 1 }, (unused, index) => index), 'every place of the line is stopped at once');
+    // (Where the line is broken, the next row begins at the right again.)
+    const back = stops.filter(([, x, row], index) => index > 0 && row === stops[index - 1][2] && x > stops[index - 1][1] + 1);
+    assert.deepEqual(back, [], 'the cursor never goes to the right in a row when the key says left');
+    await paint(line.indexOf('Theorem'), line.indexOf('Theorem') + 7, 'a word of the stretch');
+
+    // What follows a % is read as the line it would be, and so is what follows a % in that. An
+    // address with thousands of them is still one line: read each inside the one before, it ran
+    // out of stack, and the editor stopped laying out every line of the note.
+    const address = `\\includegraphics[width=4cm]{data:image/svg+xml;charset=utf-8,${'%3Crect%20x%3D%221%22%2F%3E'.repeat(1000)}} איור`;
+    await write(`שלום $x$ עולם\n\n${address}`);
+    await until(() => tab.locator('.cm-line[dir="rtl"] .cm-ltr').allInnerTexts(), (parts) => parts.join() === '$x$', 'the lines to be laid out');
+    assert.ok(await tab.locator('.cm-line').nth(2).innerText().then((text) => text.startsWith('\\includegraphics')), 'the long line is among those that are read');
+    await app((lemma) => lemma.editor.view.dispatch({ changes: { from: 0, insert: 'עוד $y$ שורה\n' } }));
+    await until(() => tab.locator('.cm-line[dir="rtl"] .cm-ltr').allInnerTexts(), (parts) => parts.join() === '$y$,$x$', 'a line typed beside it to be laid out as well');
+    await visitor.close();
+  });
+
+  /* What is painted of the note to the left of its pane, where no scrolling reaches: [what, how far out]. */
+  const lostOnTheLeft = (tab) => tab.locator('.preview-scroll').evaluate((pane) => {
+    const page = pane.querySelector('.preview-host').shadowRoot.querySelector('.page');
+    const edge = pane.getBoundingClientRect().left - pane.scrollLeft;
+    const lost = [];
+    for (const element of page.querySelectorAll('.doc *')) {
+      if (element.closest('.katex-mathml')) continue;   // read aloud, never shown
+      let { left, right, height } = element.getBoundingClientRect();
+      if (right <= left || height === 0) continue;
+      // Of what stands in a block that is scrolled by itself, what the block shows is all that is painted,
+      // and the rest can be scrolled to. What a block cuts off without scrolling is lost for good.
+      // (A formula cuts parts of its own drawing on purpose: the tail of a root, say.)
+      let cut = null;
+      for (let around = element.parentElement; around && around !== page; around = around.parentElement) {
+        const flow = getComputedStyle(around).overflowX;
+        if (flow === 'visible' || around.closest('.katex')) continue;
+        const box = around.getBoundingClientRect();
+        if (flow !== 'auto' && flow !== 'scroll' && left < box.left - 1) cut ??= String(around.className || around.tagName);
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (cut) lost.push([String(element.className || element.tagName), `cut off by ${cut}`]);
+      else if (right > left && left < edge - 1) lost.push([String(element.className || element.tagName), Math.round(left - edge)]);
+    }
+    return lost.slice(0, 5);
+  });
+
+  await step('a note in Hebrew on a narrow screen spills to neither side, and what is too wide for a line can be scrolled to', async () => {
+    const { visitor, tab, sheet } = await hebrewNote({ width: 390, height: 800 });
+    await until(() => tab.getByRole('button', { name: 'More about notes' }).isVisible(), (visible) => !visible, 'the drawer to close over the note that was opened');
+    const pane = () => tab.locator('.preview-scroll').evaluate((element) => [element.scrollWidth, element.clientWidth, element.scrollLeft]);
+    for (const selector of ['.preview-scroll', '.cm-scroller']) {
+      const [scroll, client, left] = await tab.locator(selector).evaluate((element) => [element.scrollWidth, element.clientWidth, element.scrollLeft]);
+      assert.ok(scroll <= client + 1 && left === 0, `${selector} is ${scroll} wide in ${client}`);
+    }
+    const page = await sheet.boundingBox();
+    assert.ok(page.x >= 0 && page.x + page.width <= 390.5, JSON.stringify(page));
+    assert.deepEqual(await lostOnTheLeft(tab), []);
+    assert.equal(await sheet.locator('.wide').count(), 0, 'no block of the example is scrolled by itself');
+    await picture2(tab, 'hebrew-narrow');
+
+    // A formula that no line can hold. A line from the right ends on the left, where the pane begins
+    // and nothing scrolls to: the paragraph is scrolled by itself, and no other paragraph is.
+    const write = (text) => tab.evaluate((insert) => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } });
+    }, text);
+    const matrix = '$\\begin{pmatrix} a_{11}+b_{11} & a_{12}+b_{12} & a_{13}+b_{13} & a_{14}+b_{14} & a_{15}+b_{15} & a_{16}+b_{16} \\end{pmatrix}$';
+    const hebrew = 'משפט בעברית על פונקציות רציפות בקטע סגור וחסום, ועוד כמה מילים.';
+    await write(`${hebrew}\n\nהמטריצה ${matrix} רחבה מן השורה.\n\n${hebrew}\n`);
+    const wide = sheet.locator('p.wide');
+    await until(() => wide.count(), (count) => count === 1, 'the paragraph that holds it to be scrolled by itself');
+    assert.equal(await sheet.getAttribute('dir'), 'rtl');
+    assert.match(await wide.innerText(), /^המטריצה/);
+    assert.deepEqual(await sheet.locator('p').evaluateAll((all) => all.map((p) => getComputedStyle(p).overflowX)), ['visible', 'auto', 'visible']);
+    assert.deepEqual(await lostOnTheLeft(tab), []);
+    const [scroll, client] = await pane();
+    assert.ok(scroll <= client + 1, `the pane is ${scroll} wide in ${client}`);
+    const ends = await wide.evaluate((block) => {
+      const formula = block.querySelector('.katex-html');
+      const frame = block.getRootNode().host.parentElement.getBoundingClientRect();
+      const seen = () => {
+        const { left, right } = formula.getBoundingClientRect();
+        return [Math.round(left - frame.left), Math.round(frame.right - right)];
+      };
+      const resting = seen();
+      block.scrollLeft = -block.scrollWidth;
+      const scrolled = [...seen(), block.scrollLeft];
+      block.scrollLeft = 0;
+      return { resting, scrolled };
+    });
+    assert.ok(ends.resting[0] < -50 && ends.resting[1] >= 0, `it begins in sight, and ends out of it: ${JSON.stringify(ends)}`);
+    assert.ok(ends.scrolled[0] >= 0 && ends.scrolled[2] < -50, `and its end can be scrolled to: ${JSON.stringify(ends)}`);
+    // Typed in while it is scrolled to its far end, the paragraph is built again, and is still there.
+    const far = await wide.evaluate((block) => {
+      block.scrollLeft = -block.scrollWidth;
+      return block.scrollLeft;
+    });
+    await tab.evaluate(() => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: view.state.doc.toString().indexOf('רחבה מן'), insert: 'מאוד ' } });
+    });
+    await until(() => wide.innerText(), (text) => text.includes('מאוד רחבה'), 'the paragraph to be typeset again');
+    await until(() => sheet.locator('p.wide .tex-done').count(), (count) => count === 1, 'and its formula');
+    assert.equal(await wide.evaluate((block) => block.scrollLeft), far, 'it is scrolled as far as it was');
+    await write(`${hebrew}\n\nהמטריצה ${matrix} רחבה מן השורה.\n\n${hebrew}\n`);
+    await until(() => wide.innerText(), (text) => !text.includes('מאוד'), 'the paragraph as it was');
+    // Sideways, and no other way. Something hangs below the last line of many a paragraph (the foot of
+    // a tall formula does), and a block that scrolls could be moved up to it, by a selection dragged past its edge.
+    assert.deepEqual(await wide.evaluate(async (block) => {
+      const below = block.appendChild(Object.assign(document.createElement('span'), { textContent: 'x' }));
+      below.style.cssText = 'position: relative; top: 3em';
+      const room = block.scrollHeight - block.clientHeight;
+      block.scrollTop = 9;
+      const moved = block.scrollTop;
+      await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+      const rests = block.scrollTop;
+      below.remove();
+      return [room > 9, moved, rests];
+    }), [true, 9, 0]);
+
+    // A paragraph from the left in the same note sticks out on the right, and the pane scrolls to it, as in any note.
+    await write(`${hebrew}\n\nהמטריצה ${matrix} רחבה מן השורה.\n\n${hebrew}\n\nThe matrix ${matrix} is wider than its line.\n`);
+    await until(() => sheet.locator('p[dir="ltr"] .tex-done').count(), (count) => count === 1, 'the paragraph in English');
+    await until(pane, ([all, shown]) => all > shown + 50, 'the pane to scroll to what sticks out on the right');
+    assert.equal(await sheet.locator('p.wide').count(), 1);
+    assert.equal(await sheet.locator('p[dir="ltr"].wide').count(), 0);
+    assert.deepEqual(await lostOnTheLeft(tab), []);
+
+    // A paragraph of Hebrew in a note in English: the same, in a note that is laid out from the left.
+    const english = 'A sentence in English about continuous functions on a closed and bounded interval, and a few more words.';
+    await write(`${english}\n\nהמטריצה ${matrix} רחבה.\n\n${english}\n`);
+    await until(() => sheet.locator('p[dir="rtl"].wide').count(), (count) => count === 1, 'the Hebrew paragraph of an English note to be scrolled by itself');
+    assert.equal(await sheet.getAttribute('dir'), 'ltr');
+    assert.deepEqual(await lostOnTheLeft(tab), []);
+    assert.ok((await pane())[0] <= (await pane())[1] + 1);
+
+    // The label of an item is a line of its own beside the item's text. One too long for its line is
+    // scrolled by itself, and leaves the text its room.
+    await write(`${hebrew}\n\n\\begin{itemize}\n\\item[תווית ${matrix}] פריט ראשון.\n\\item פריט שני.\n\\end{itemize}\n`);
+    await until(() => sheet.locator('.item-label.wide').count(), (count) => count === 1, 'the label to be scrolled by itself');
+    assert.deepEqual(await lostOnTheLeft(tab), []);
+    const item = await sheet.locator('li').first().evaluate((li) => {
+      const label = li.querySelector('.item-label');
+      const formula = label.querySelector('.katex-html');
+      label.scrollLeft = -label.scrollWidth;
+      const reached = formula.getBoundingClientRect().left >= label.getBoundingClientRect().left - 1;
+      label.scrollLeft = 0;
+      return { text: li.querySelector('.item-body').getBoundingClientRect().width, reached };
+    });
+    assert.ok(item.text > 80 && item.reached, JSON.stringify(item));
+    assert.ok((await pane())[0] <= (await pane())[1] + 1);
+    await write(`${english}\n\nהמטריצה ${matrix} רחבה.\n\n${english}\n`);
+    await until(() => sheet.locator('p[dir="rtl"].wide').count(), (count) => count === 1, 'the note of the step before');
+
+    // On a screen wide enough for the formula the paragraph is one like any other again.
+    await tab.setViewportSize({ width: 1800, height: 800 });
+    await until(() => sheet.locator('.wide').count(), (count) => count === 0, 'the paragraph to be left alone where its line is long enough');
+    await tab.setViewportSize({ width: 390, height: 800 });
+    await until(() => sheet.locator('p[dir="rtl"].wide').count(), (count) => count === 1, 'and to be scrolled by itself again on the narrow one');
     await visitor.close();
   });
 

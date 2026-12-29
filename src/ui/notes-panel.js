@@ -18,7 +18,7 @@ const SORTS = [['updated', 'Last changed first'], ['created', 'Newest first'], [
 
 /**
  * actions: { open(id), create(), duplicate(id), download(id), pin(id, on), trash(id), restore(id),
- *            remove(id), emptyTrash(), importFiles(), exportAll(), welcome() }
+ *            remove(id), emptyTrash(), importFiles(), exportAll(), welcome(), hebrew() }
  */
 export function createNotesPanel({ library, settings, actions }) {
   let current = null;
@@ -65,6 +65,7 @@ export function createNotesPanel({ library, settings, actions }) {
     })),
     null,
     { label: 'Open the welcome note', icon: 'help', run: () => actions.welcome() },
+    { label: 'Open the example in Hebrew', icon: 'help', run: () => actions.hebrew() },
   ], { align: 'end' }));
 
   function noteMenu(note, anchor, point = null) {
@@ -83,14 +84,14 @@ export function createNotesPanel({ library, settings, actions }) {
     if (note.pinned) meta.append(icon('pin'));
     if (note.conflict) meta.append(h('span', { class: 'note-flag', title: 'Another tab changed this note at the same time. This is its version.' }, 'other tab'));
     if (snippet) {
-      meta.append(h('span', { class: 'note-snippet' }, snippet.before, h('mark', snippet.match), snippet.after));
+      meta.append(h('span', { class: 'note-snippet', dir: 'auto' }, snippet.before, h('mark', snippet.match), snippet.after));
     } else {
       meta.append(h('time', { class: 'note-time', dateTime: new Date(note.updated).toISOString(), dataset: { time: String(note.updated) } }, timeAgo(note.updated)));
     }
     const open = h(
       'button',
       { class: 'note-open', type: 'button', title: name, onClick: () => actions.open(note.id) },
-      h('span', { class: ['note-name', !note.title && !note.name && 'untitled'] }, name),
+      h('span', { class: ['note-name', !note.title && !note.name && 'untitled'], dir: 'auto' }, name),
       meta,
     );
     const menu = h('button', {
@@ -110,7 +111,7 @@ export function createNotesPanel({ library, settings, actions }) {
     return h(
       'li',
       { class: 'note-row trashed', dataset: { id: note.id } },
-      h('span', { class: 'note-open' }, h('span', { class: 'note-name' }, name), h('span', { class: 'note-meta' }, `thrown away ${timeAgo(note.trashed)}`)),
+      h('span', { class: 'note-open' }, h('span', { class: 'note-name', dir: 'auto' }, name), h('span', { class: 'note-meta' }, `thrown away ${timeAgo(note.trashed)}`)),
       h('button', { class: 'btn icon ghost', type: 'button', title: 'Put back', 'aria-label': `Put \u201c${name}\u201d back`, onClick: () => actions.restore(note.id) }, icon('reset')),
       h('button', { class: 'btn icon ghost danger', type: 'button', title: 'Delete for good', 'aria-label': `Delete \u201c${name}\u201d for good`, onClick: () => actions.remove(note.id) }, icon('close')),
     );

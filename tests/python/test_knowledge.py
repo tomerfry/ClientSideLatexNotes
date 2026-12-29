@@ -168,6 +168,8 @@ class TrueOfTheCompilerTest(unittest.TestCase):
             sample = "words " + (filled(entry.snippet) if entry.snippet else "\\" + entry.name) + " words\n"
             if entry.kind == "table":        # the rules and cells of a table mean something only inside one
                 sample = "\\begin{tabular}{ll}\n" + sample + "\\end{tabular}\n"
+            if entry.kind == "language":     # \R{...} is a command where something is written from the right
+                sample = "שלום " + sample
             with self.subTest(command=entry.name):
                 self.assertEqual(self.unknown(sample), [])
 

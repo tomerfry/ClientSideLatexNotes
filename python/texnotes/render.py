@@ -7,12 +7,18 @@ renderer; a position inside a block is expressed relative to the block
 (``data-o``), so text typed above a block does not alter its HTML. A heading
 quoted in the table of contents carries no position at all: it is a copy, and
 the heading itself is where its formulas are found and their problems reported.
+
+A block is written from the left or from the right. In a note that has
+letters of both kinds every block decides for itself, by its own letters
+(``lang.facing``), and says so with a ``dir`` attribute only where it differs
+from the block it is in; a note of one kind has none of this.
 """
 
 from __future__ import annotations
 
 from html import escape
 
+from .lang import NO_LETTERS, REF_NAMES, facing, letters, name_of
 from .state import Node, State, braces_balanced, plain_text
 
 BLOCK_KINDS = frozenset({
@@ -35,11 +41,18 @@ STYLE_HTML = {
     "centerline": ("span", "centerline"), "phantom": ("span", "phantom"), "todo": ("span", "todo"),
 }
 
-#: reference kind -> (abbreviated name, full name) for \cref / \Cref / \autoref
-REF_NAMES = {
-    "equation": ("eq.", "Equation"), "section": ("section", "Section"), "figure": ("fig.", "Figure"),
-    "table": ("table", "Table"), "item": ("item", "Item"),
-}
+#: Blocks that are written in a direction. The others are the same either way:
+#: a formula and a listing always run from the left, a rule has no words.
+DIRECTED = frozenset({
+    "para", "heading", "list", "item", "theorem", "proof", "env", "table", "cell", "float", "caption",
+    "bibliography", "bibitem", "toc", "titleblock",
+})
+#: Things whose letters are not words of the text around them.
+NOT_WORDS = frozenset({
+    "math", "dmath", "code", "verbatim", "unknown", "error", "logo", "image", "ref", "cite", "fnref",
+    "hspace", "br", "parbreak", "qed", "authorsep", "hr", "vspace", "pagebreak", "unsupported",
+})
+_DIR_ATTR = {"ltr": ' dir="ltr"', "rtl": ' dir="rtl"'}
 
 LOGOS = {
     "LaTeX": '<span class="tex-logo">L<span class="la">a</span>T<span class="e">e</span>X</span>',
@@ -78,12 +91,20 @@ class Renderer:
         self.quoting = False   # rendering a copy (a heading for the contents): it has no place of its own
         self.heading_html: dict[str, str] = {}
         self.in_title = False
+        self.dir = state.direction()   # of the note as a whole
+        #: True if blocks have to be told apart by direction at all.
+        self.directed = state.bidi or self.dir == "rtl"
+        self.heading_letters: dict[str, tuple] = {}
+        self.toc_dirs: dict[str, str] = {}
+        self.measuring_title = False
 
     # ── document ──────────────────────────────────────────────────────────
 
     def document(self, nodes: list[Node]) -> list[dict]:
         st = self.st
         to_editor = st.lines.to_editor
+        if st.bidi or (self.directed and st.opts.direction is None):
+            self.direct(nodes, self.dir, st.opts.direction)
         self.collect_headings(nodes)
         blocks: list[dict] = []
         for node in nodes:
@@ -112,6 +133,151 @@ class Renderer:
     def origin(self, pos: int) -> str:
         """The ``data-o`` attribute of something found at ``pos``; a copy has none."""
         return "" if self.quoting else f' data-o="{self.rel(pos)}"'
+
+    # ── direction ─────────────────────────────────────────────────────────
+
+    def direct(self, nodes: list, context: str, forced: str | None) -> None:
+        """Decide which way every block in ``nodes`` is written, in text written ``context``."""
+        blocks: list[Node] = []
+        self.count(nodes, blocks)
+        for node in blocks:
+            self.assign(node, context, forced)
+
+    def count(self, children: list, blocks: list) -> tuple:
+        """The letters in ``children``: (right to left, left to right, direction of the first).
+
+        The directed blocks met on the way are added to ``blocks``, each
+        holding its own count and the blocks directly inside it.
+        """
+        rtl = ltr = 0
+        first = None
+        words: list[str] = []  # the parser hands over a sentence word by word: they are counted together
+        for child in children:
+            if type(child) is str:
+                words.append(child)
+                continue
+            if child.kind in NOT_WORDS:
+                continue  # a formula in the middle of a sentence does not end the counting of it
+            if words:
+                found = letters("".join(words))
+                words.clear()
+                if found[2] is not None:
+                    rtl += found[0]
+                    ltr += found[1]
+                    if first is None:
+                        first = found[2]
+            found = self.measure(child, blocks)
+            if found[2] is not None:
+                rtl += found[0]
+                ltr += found[1]
+                if first is None:
+                    first = found[2]
+        if words:
+            found = letters("".join(words))
+            if found[2] is not None:
+                rtl += found[0]
+                ltr += found[1]
+                if first is None:
+                    first = found[2]
+        return rtl, ltr, first
+
+    def measure(self, node: Node, blocks: list) -> tuple:
+        kind = node.kind
+        if kind in NOT_WORDS:
+            return NO_LETTERS
+        a = node.a
+        if kind not in DIRECTED:
+            # A style, a link, a group of words in another language: its words are the block's.
+            return NO_LETTERS if kind == "link" and a.get("mono") else self.count(node.children, blocks)
+        inside: list[Node] = []
+        if kind == "table":
+            found = self.count([cell for row in a["rows"] for cell in row["cells"]], inside)
+        elif kind == "titleblock":
+            found = NO_LETTERS
+            if not self.measuring_title:  # \maketitle inside \title{...}
+                st = self.st
+                self.measuring_title = True
+                # The title, the authors and the date are lines of their own: each is
+                # counted by itself, and the block is written the way most of it is.
+                lines = a["lines"] = {}
+                rtl = ltr = 0
+                first = None
+                for key, field in (("title", st.title), ("author", st.author), ("date", st.date)):
+                    own: list[Node] = []
+                    counted = self.count(field or (), own)
+                    lines[key] = (counted, own)
+                    if counted[2] is not None:
+                        rtl += counted[0]
+                        ltr += counted[1]
+                        if first is None:
+                            first = counted[2]
+                found = (rtl, ltr, first)
+                self.measuring_title = False
+        elif kind == "toc":
+            found = NO_LETTERS  # its headings are counted when all of them are known
+        else:
+            if kind == "list" and a["type"] == "dl":
+                for item in node.children:
+                    item.a["term"] = True
+            found = self.count(node.children, inside)
+            if a.get("term") and a.get("label"):  # the term of a description is part of what it says
+                term = self.count(a["label"], inside)
+                if term[2] is not None:
+                    found = (found[0] + term[0], found[1] + term[1], term[2])
+            if kind == "heading":
+                self.heading_letters[a["id"]] = found
+        a["letters"] = found
+        a["inside"] = inside
+        blocks.append(node)
+        return found
+
+    def assign(self, node: Node, context: str, forced: str | None) -> None:
+        a = node.a
+        forced = a.get("fdir") or forced  # a part that says how it is written, and all that is in it
+        if forced is not None:
+            direction = forced
+        elif node.kind == "toc":
+            direction = context  # a list of the note's, whatever most of its headings are written in
+            self.direct_contents(direction)
+        else:
+            direction = facing(context, *a["letters"])
+        a["dir"] = direction
+        if direction != context:
+            a["da"] = _DIR_ATTR[direction]
+        for inner in a["inside"]:
+            self.assign(inner, direction, forced)
+        lines = a.get("lines")
+        if lines:  # of a title block: a date in Hebrew under a title in English is still written from the right
+            turned = a["turned"] = {}
+            for key, (counted, own) in lines.items():
+                way = forced or facing(direction, *counted)
+                if way != direction:
+                    turned[key] = _DIR_ATTR[way]
+                for inner in own:
+                    self.assign(inner, way, forced)
+
+    def direct_contents(self, direction: str) -> None:
+        """Which headings of the table of contents are written against it: they turn their words, not their line."""
+        for entry in self.st.outline:
+            if entry["kind"] == "section" and entry["level"] <= 3:
+                own = facing(direction, *self.heading_letters.get(entry["id"], NO_LETTERS))
+                if own != direction:
+                    self.toc_dirs[entry["id"]] = _DIR_ATTR[own]
+
+    def name_dir(self, name: str, context: str | None) -> str:
+        """The attribute of a name (Theorem, משפט) that stands in text written the other way."""
+        if not self.directed:
+            return ""
+        rtl, ltr, _first = letters(name)
+        own = "rtl" if rtl > ltr else "ltr" if ltr > rtl else None
+        return _DIR_ATTR[own] if own is not None and own != (context or self.dir) else ""
+
+    def lead_dir(self, node: Node) -> str | None:
+        """The direction of the paragraph that the heading of a theorem or a proof is run into."""
+        first = node.children[0] if node.children else None
+        if first is not None and type(first) is not str and first.kind == "para":
+            return first.a.get("dir") or node.a.get("dir")
+        return node.a.get("dir")
 
     def collect_headings(self, nodes: list) -> None:
         """Render every heading title up front: the table of contents needs them all."""
@@ -231,12 +397,13 @@ class Renderer:
         elif style == "nameref":
             text = escape(info.get("title") or info["num"] or "?", quote=False)
         elif style in ("autoref", "cref", "Cref"):
+            language = node.a.get("lang") or "en"
             if kind == "theorem":
-                short = full = info.get("title") or "Theorem"
+                short = full = info.get("title") or name_of("theorem", language)
                 if style == "cref":
                     short = short.lower()
             else:
-                short, full = REF_NAMES.get(kind, ("", ""))
+                short, full = (REF_NAMES.get(language) or REF_NAMES["en"]).get(kind, ("", ""))
             name = escape(short if style == "cref" else full, quote=False)
             if kind == "equation" and style != "autoref":
                 number = f"({number})"
@@ -308,6 +475,11 @@ class Renderer:
     def r_children(self, node: Node) -> str:
         return self.inline(node.children)
 
+    def r_bdi(self, node: Node) -> str:
+        """Words written their own way inside a sentence: ``\\L{...}``, ``\\texthebrew{...}``."""
+        lang = f' lang="{node.a["lang"]}"' if node.a.get("lang") else ""
+        return f'<span{_DIR_ATTR[node.a["dir"]]}{lang}>{self.inline(node.children)}</span>'
+
     # ── blocks ────────────────────────────────────────────────────────────
 
     def block(self, node: Node) -> str:
@@ -345,7 +517,7 @@ class Renderer:
                 classes.append("p")
                 break
         cls = f' class="{" ".join(classes)}"' if classes else ""
-        return f"<{tag}{cls}>{lead}{self.inline(node.children)}{tail}</{tag}>"
+        return f"<{tag}{cls}{node.a.get('da', '')}>{lead}{self.inline(node.children)}{tail}</{tag}>"
 
     def b_heading(self, node: Node) -> str:
         level = node.a["level"]
@@ -353,18 +525,20 @@ class Renderer:
         number = node.a["number"]
         num = f'<span class="sec-num">{escape(number, quote=False)}</span>' if number else ""
         title = self.inline(node.children)
-        return f'<{tag} class="sec sec-{HEADING_NAMES[level]}" id="{_attr(node.a["id"])}">{num}{title}</{tag}>'
+        return (f'<{tag} class="sec sec-{HEADING_NAMES[level]}" id="{_attr(node.a["id"])}"{node.a.get("da", "")}>'
+                f"{num}{title}</{tag}>")
 
     def b_list(self, node: Node) -> str:
         kind = node.a["type"]
         level = node.a["level"]
+        da = node.a.get("da", "")
         if kind == "dl":
             items = []
             for item in node.children:
                 label = item.a.get("label")
                 lead = f'<strong class="desc-label">{self.inline(label)}</strong> ' if label else ""
-                items.append(f'<div class="desc-item">{self.blocks(item.children, lead)}</div>')
-            return f'<div class="list description">{"".join(items)}</div>'
+                items.append(f'<div class="desc-item"{item.a.get("da", "")}>{self.blocks(item.children, lead)}</div>')
+            return f'<div class="list description"{da}>{"".join(items)}</div>'
         tag = "ol" if kind == "ol" else "ul"
         name = "enumerate" if kind == "ol" else "itemize"
         bullet = escape(node.a["bullet"], quote=False)
@@ -379,8 +553,9 @@ class Renderer:
                 marker = ""
             else:
                 marker = bullet
-            items.append(f'<li><span class="item-label">{marker}</span><div class="item-body">{self.blocks(item.children)}</div></li>')
-        return f'<{tag} class="list {name} lvl-{min(level, 3) + 1}">{"".join(items)}</{tag}>'
+            items.append(f'<li{item.a.get("da", "")}><span class="item-label">{marker}</span>'
+                         f'<div class="item-body">{self.blocks(item.children)}</div></li>')
+        return f'<{tag} class="list {name} lvl-{min(level, 3) + 1}"{da}>{"".join(items)}</{tag}>'
 
     def b_theorem(self, node: Node) -> str:
         a = node.a
@@ -388,27 +563,31 @@ class Renderer:
         if a["number"]:
             name += " " + escape(a["number"], quote=False)
         note = f' <span class="thm-note">({self.inline(a["note"])})</span>' if a["note"] else ""
-        lead = f'<span class="thm-head"><span class="thm-name">{name}</span>{note}.</span> '
-        return (f'<div class="thm thm-{a["style"]}" id="{_attr(a["id"])}" data-env="{_attr(a["env"])}">'
+        head = self.name_dir(a["title"], self.lead_dir(node))
+        lead = f'<span class="thm-head"{head}><span class="thm-name">{name}</span>{note}.</span> '
+        return (f'<div class="thm thm-{a["style"]}" id="{_attr(a["id"])}" data-env="{_attr(a["env"])}"{a.get("da", "")}>'
                 f"{self.blocks(node.children, lead)}</div>")
 
     def b_proof(self, node: Node) -> str:
         a = node.a
         heading = self.inline(a["title"]) if a["title"] else escape(a["heading"], quote=False)
-        lead = f'<span class="proof-head">{heading}.</span> '
+        head = "" if a["title"] else self.name_dir(a["heading"], self.lead_dir(node))
+        lead = f'<span class="proof-head"{head}>{heading}.</span> '
         tail = f' <span class="qed">{escape(self.st.opts.qed_symbol, quote=False)}</span>' if a["qed"] else ""
-        return f'<div class="proof">{self.blocks(node.children, lead, tail)}</div>'
+        return f'<div class="proof"{a.get("da", "")}>{self.blocks(node.children, lead, tail)}</div>'
 
     def b_env(self, node: Node) -> str:
         a = node.a
         name = a["name"]
-        style = f' style="text-align:{a["align"]}"' if a.get("align") else ""
+        style = (f' style="text-align:{a["align"]}"' if a.get("align") else "") + a.get("da", "")
         body = self.blocks(node.children)
         title = f'<div class="env-title">{self.inline(a["title"])}</div>' if a.get("title") else ""
         if name in ("quote", "quotation", "verse", "displayquote"):
             return f'<blockquote class="env env-{name}"{style}>{body}</blockquote>'
         if name == "abstract":
-            return f'<div class="env env-abstract"{style}><div class="env-title">Abstract</div>{body}</div>'
+            heading = a.get("heading") or "Abstract"
+            return (f'<div class="env env-abstract"{style}><div class="env-title"{self.name_dir(heading, a.get("dir"))}>'
+                    f"{escape(heading, quote=False)}</div>{body}</div>")
         if name == "subequations":
             return body
         if not a["known"]:
@@ -423,7 +602,7 @@ class Renderer:
     def b_table(self, node: Node) -> str:
         columns = node.a["columns"]
         rows = node.a["rows"]
-        out = ['<div class="table-wrap"><table class="tabular">']
+        out = [f'<div class="table-wrap"><table class="tabular"{node.a.get("da", "")}>']
         last = len(rows) - 1
         for row_index, row in enumerate(rows):
             classes = []
@@ -444,7 +623,11 @@ class Renderer:
                 if end_spec and end_spec["right"]:
                     cell_classes.append("br")
                 colspan = f' colspan="{span}"' if span > 1 else ""
-                out.append(f'<td class="{" ".join(cell_classes)}"{colspan}>{self.inline(cell.children)}</td>')
+                inner = self.inline(cell.children)
+                if cell.a.get("da"):
+                    # The words turn, the cell does not: its side of the column and its rules are the table's.
+                    inner = f'<span{cell.a["da"]}>{inner}</span>'
+                out.append(f'<td class="{" ".join(cell_classes)}"{colspan}>{inner}</td>')
                 column += span
             out.append("</tr>")
         out.append("</table></div>")
@@ -455,12 +638,15 @@ class Renderer:
         ident = f' id="{_attr(a["id"])}"' if a.get("id") else ""
         style = f' style="text-align:{a["align"]}"' if a.get("align") else ""
         sub = " subfloat" if a.get("sub") else ""
-        return f'<figure class="float float-{a["type"]}{sub}"{ident}{style}>{self.blocks(node.children)}</figure>'
+        return (f'<figure class="float float-{a["type"]}{sub}"{ident}{style}{a.get("da", "")}>'
+                f"{self.blocks(node.children)}</figure>")
 
     def b_caption(self, node: Node) -> str:
         label = node.a.get("label")
-        head = f'<span class="cap-label">{escape(label, quote=False)}.</span> ' if label else ""
-        return f'<div class="caption">{head}{self.inline(node.children)}</div>'
+        head = ""
+        if label:
+            head = f'<span class="cap-label"{self.name_dir(label, node.a.get("dir"))}>{escape(label, quote=False)}.</span> '
+        return f'<div class="caption"{node.a.get("da", "")}>{head}{self.inline(node.children)}</div>'
 
     def b_hr(self, node: Node) -> str:
         return '<hr class="rule">'
@@ -480,42 +666,69 @@ class Renderer:
         items = []
         for item in node.children:
             label = escape(item.a["label"], quote=False)
-            items.append(f'<li id="bib-{_attr(item.a["key"])}"><span class="item-label">[{label}]</span>'
+            items.append(f'<li id="bib-{_attr(item.a["key"])}"{item.a.get("da", "")}><span class="item-label">[{label}]</span>'
                          f'<div class="item-body">{self.blocks(item.children)}</div></li>')
-        return f'<section class="bibliography"><h2 class="sec sec-section">References</h2><ol class="list bib">{"".join(items)}</ol></section>'
+        heading = node.a.get("heading") or "References"
+        return (f'<section class="bibliography"{node.a.get("da", "")}>'
+                f'<h2 class="sec sec-section"{self.name_dir(heading, node.a.get("dir"))}>{escape(heading, quote=False)}</h2>'
+                f'<ol class="list bib">{"".join(items)}</ol></section>')
 
     def b_titleblock(self, node: Node) -> str:
         st = self.st
         if self.in_title:
             return ""  # \maketitle inside \title{...}: do not chase our own tail
         self.in_title = True
-        parts = ['<header class="title-block">']
+        turned = node.a.get("turned") or {}
+        parts = [f'<header class="title-block"{node.a.get("da", "")}>']
         if st.title:
-            parts.append(f'<h1 class="doc-title">{self.inline(st.title)}</h1>')
+            parts.append(f'<h1 class="doc-title"{turned.get("title", "")}>{self.inline(st.title)}</h1>')
         if st.author:
-            parts.append(f'<div class="doc-author">{self.inline(st.author)}</div>')
-        date = self.inline(st.date) if st.date is not None else escape(st.opts.today, quote=False)
+            parts.append(f'<div class="doc-author"{turned.get("author", "")}>{self.inline(st.author)}</div>')
+        if st.date is not None:
+            date, way = self.inline(st.date), turned.get("date", "")
+        else:
+            # The date the engine writes is written the way its language is, whichever way the block goes.
+            today = st.today(st.main_language)
+            date, way = escape(today, quote=False), self.name_dir(today, node.a.get("dir"))
         if date:
-            parts.append(f'<div class="doc-date">{date}</div>')
+            parts.append(f'<div class="doc-date"{way}>{date}</div>')
         parts.append("</header>")
         self.in_title = False
         return "".join(parts)
 
     def b_toc(self, node: Node) -> str:
         entries = [e for e in self.st.outline if e["kind"] == "section" and e["level"] <= 3]
+        heading = node.a.get("heading") or "Contents"
+        head = (f'<nav class="toc"{node.a.get("da", "")}><div class="toc-title"{self.name_dir(heading, node.a.get("dir"))}>'
+                f"{escape(heading, quote=False)}</div>")
         if not entries:
-            return '<nav class="toc"><div class="toc-title">Contents</div></nav>'
+            return head + "</nav>"
         items = []
         for entry in entries:
             number = f'<span class="toc-num">{escape(entry["number"], quote=False)}</span>' if entry["number"] else ""
             title = self.heading_html.get(entry["id"]) or escape(entry["title"], quote=False)
+            turned = self.toc_dirs.get(entry["id"])
+            if turned:
+                # Its number stays in the column of the numbers, on the side where the lines of the list begin.
+                title = f"<span{turned}>{title}</span>"
             items.append(f'<li class="toc-l{max(entry["level"], 0)}"><a href="#{_attr(entry["id"])}">{number}{title}</a></li>')
-        return f'<nav class="toc"><div class="toc-title">Contents</div><ul>{"".join(items)}</ul></nav>'
+        return f'{head}<ul>{"".join(items)}</ul></nav>'
 
     def footnotes(self) -> str:
         items = []
-        for index, children in enumerate(self.st.footnotes, start=1):
-            items.append(f'<li id="fn-{index}"><span class="item-label">{index}</span><div class="item-body">'
+        st = self.st
+        for index, children in enumerate(st.footnotes, start=1):
+            da = ""
+            if self.directed:
+                forced = st.footnote_dirs[index - 1] or st.opts.direction
+                inside: list[Node] = []
+                found = self.count(children, inside)
+                direction = forced or facing(self.dir, *found)
+                for node in inside:
+                    self.assign(node, direction, forced)
+                if direction != self.dir:
+                    da = _DIR_ATTR[direction]
+            items.append(f'<li id="fn-{index}"{da}><span class="item-label">{index}</span><div class="item-body">'
                          f'{self.inline(children)} <a class="fn-back" href="#fnref-{index}" aria-label="back to text">↩</a></div></li>')
         return f'<section class="footnotes"><ol class="list">{"".join(items)}</ol></section>'
 
@@ -527,7 +740,7 @@ INLINE_RENDERERS = {
     "parbreak": Renderer.r_parbreak, "hspace": Renderer.r_hspace, "image": Renderer.r_image,
     "logo": Renderer.r_logo, "code": Renderer.r_code, "error": Renderer.r_error,
     "unknown": Renderer.r_unknown, "qed": Renderer.r_qed, "authorsep": Renderer.r_authorsep,
-    "multicol": Renderer.r_children,
+    "multicol": Renderer.r_children, "bdi": Renderer.r_bdi,
 }
 
 BLOCK_RENDERERS = {

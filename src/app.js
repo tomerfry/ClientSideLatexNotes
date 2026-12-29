@@ -15,6 +15,7 @@ import { createTransfer } from './app/transfer.js';
 import { h } from './core/dom.js';
 import { SCHEMA } from './core/settings-schema.js';
 import { Settings } from './core/settings.js';
+import { isolate } from './core/util.js';
 import { createCompletion } from './editor/completion.js';
 import { createEditor } from './editor/editor.js';
 import { EngineClient } from './engine/client.js';
@@ -35,6 +36,11 @@ import { describeBuild, loadBuildInfo } from './version.js';
 
 const WELCOME = new URL('../assets/notes/welcome.tex', import.meta.url);
 const WELCOME_ID = 'welcome';
+/* The notes that come with Lemma: where each is, and what it is called until its text says. */
+const SHIPPED = {
+  welcome: { id: WELCOME_ID, url: WELCOME, file: 'Welcome to Lemma' },
+  hebrew: { id: 'example-hebrew', url: new URL('../assets/notes/hebrew.tex', import.meta.url), file: 'A note in Hebrew' },
+};
 const DRAFT_ID = 'draft';
 const DEFAULT_TITLE = 'Lemma \u2014 live LaTeX notes';
 const LAST_NOTE = 'lemma.lastNote';
@@ -48,9 +54,9 @@ function webStorage(name) {
   }
 }
 
-async function welcomeText() {
+async function welcomeText(url = WELCOME) {
   try {
-    const response = await fetch(WELCOME);
+    const response = await fetch(url);
     return response.ok ? await response.text() : '';
   } catch {
     return '';
@@ -272,7 +278,7 @@ export async function startApp(root) {
       if (shown.math === null) showProblems(result.diagnostics);   // formulas are still being typeset
       shell.setCompileTime(result.stats.ms);
       shell.setCounts(result.stats);
-      outline.update(result.outline);
+      outline.update(result.outline, result.dir);
       outline.setActive(editor.mapBack(snapshot.id, editor.cursor));
       if (!result.crashed) library.setTitle(current, result.title);   // a note is called what its text says
       document.title = titleOf(result) ? `${titleOf(result)} \u2014 Lemma` : DEFAULT_TITLE;
@@ -363,7 +369,7 @@ export async function startApp(root) {
   // for (it was in the trash), it is said; an empty note that was merely left needs no words.
   library.on('spared', (note, was) => {
     if (!was?.trashed) return;
-    toasts.show(`\u201c${nameOf(note)}\u201d was not deleted: another tab has written in it since.`, {
+    toasts.show(`\u201c${isolate(nameOf(note))}\u201d was not deleted: another tab has written in it since.`, {
       duration: 20_000,
       action: note.trashed ? null : { label: 'Show it', run: () => openNote(note.id) },
     });
@@ -374,7 +380,7 @@ export async function startApp(root) {
     if (!note || note.trashed) return;
     const wasOpen = id === current;
     library.trash(id);
-    toasts.show(`\u201c${nameOf(note)}\u201d is in the trash.`, {
+    toasts.show(`\u201c${isolate(nameOf(note))}\u201d is in the trash.`, {
       action: {
         label: 'Undo',
         run: () => {
@@ -389,7 +395,7 @@ export async function startApp(root) {
     const note = library.get(id);
     if (!note) return;
     const sure = await confirmDialog({
-      title: `Delete \u201c${nameOf(note)}\u201d for good?`,
+      title: `Delete \u201c${isolate(nameOf(note))}\u201d for good?`,
       text: 'It is taken out of the trash and cannot be brought back.',
       confirm: 'Delete for good',
       danger: true,
@@ -414,13 +420,14 @@ export async function startApp(root) {
     globalThis.navigator?.storage?.persist?.().catch(() => {});       // ask the browser not to clear the notes
   }
 
-  async function openWelcome() {
-    const text = await welcomeText();
+  /* Open one of the notes that come with Lemma: the copy in the library, if it is as it came. */
+  async function openShipped({ id, url, file }) {
+    const text = await welcomeText(url);
     if (!text) {
-      toasts.show('The welcome note could not be loaded. Are you online?', { tone: 'error' });
+      toasts.show('That note could not be loaded. Are you online?', { tone: 'error' });
       return;
     }
-    const { added } = library.add([{ id: WELCOME_ID, text, file: 'Welcome to Lemma' }]);
+    const { added } = library.add([{ id, text, file }]);
     const note = added[0] ?? library.list().find((entry) => entry.text === text) ?? library.trashed().find((entry) => entry.text === text);
     if (!note) return;
     if (note.trashed) library.restore(note.id);
@@ -451,7 +458,8 @@ export async function startApp(root) {
       emptyTrash,
       importFiles: () => transfer.importFiles(),
       exportAll: transfer.exportAll,
-      welcome: openWelcome,
+      welcome: () => openShipped(SHIPPED.welcome),
+      hebrew: () => openShipped(SHIPPED.hebrew),
     },
   });
 

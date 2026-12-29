@@ -52,7 +52,8 @@ const TEXT_COMMANDS = new Set([
 const TEXT_RUN = /^[^\\%${}[\]&~^_\s]+/;
 const MATH_RUN = /^[^\\%${}[\]&~^_\s\d]+/;
 
-function startState() {
+/** The tokenizer's state where a note begins: in its text, with nothing open. */
+export function startState() {
   return {
     math: null,      // null | '$' | '$$' | '\\(' | '\\[' | the name of a math environment
     verbatim: null,  // the environment whose \end is awaited
@@ -261,6 +262,26 @@ export const latexLanguage = StreamLanguage.define({
     texVerbatim: texTags.verbatim,
   },
 });
+
+/**
+ * The tokens of one line, read as the highlighter reads them: `visit(type,
+ * from, to, math)` for each, where `math` is the formula the line was in
+ * before the token (state.math says what it is in after it). `state` is
+ * advanced to the end of the line; stateAt() gives the one a line starts in.
+ */
+export function readLine(text, state, visit) {
+  if (text === '') {
+    blankLine(state);
+    return;
+  }
+  const stream = new StringStream(text, 4, 2);
+  while (!stream.eol()) {
+    stream.start = stream.pos;
+    const { math } = state;
+    const type = token(stream, state);
+    visit(type, stream.start, stream.pos, math);
+  }
+}
 
 /* ── what the cursor is in ────────────────────────────────────────────── */
 

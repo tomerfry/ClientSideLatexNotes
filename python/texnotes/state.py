@@ -9,6 +9,9 @@ from __future__ import annotations
 import datetime
 import re
 
+from .lang import (
+    DEFAULT_LANGUAGE, DIRECTION_OF, DIRECTIONS, LANGUAGES, format_date, name_of, parse_date, to_hebrew,
+)
 from .lexer import LineIndex
 
 SEVERITIES = ("error", "warning", "info")
@@ -41,7 +44,7 @@ class Options:
     __slots__ = (
         "number_sections", "secnum_depth", "number_equations", "equations_within",
         "theorems_within", "shared_theorem_counter", "smart_quotes", "qed_symbol",
-        "today", "preamble",
+        "today", "date", "language", "direction", "preamble",
     )
 
     def __init__(self, raw: dict | None = None) -> None:
@@ -54,13 +57,14 @@ class Options:
         self.shared_theorem_counter = bool(raw.get("sharedTheoremCounter", False))
         self.smart_quotes = bool(raw.get("smartQuotes", True))
         self.qed_symbol = str(raw.get("qedSymbol", "□"))
-        self.today = str(raw.get("today") or _today())
+        #: What \today prints, when the caller says so; else the date, in the note's language.
+        self.today = str(raw["today"]) if raw.get("today") else None
+        self.date = parse_date(raw.get("date")) or datetime.date.today()
+        #: The language of the note and the direction of its blocks; None leaves
+        #: the first to the note and the second to each block.
+        self.language = raw.get("language") if raw.get("language") in LANGUAGES else None
+        self.direction = raw.get("direction") if raw.get("direction") in DIRECTIONS else None
         self.preamble = str(raw.get("preamble") or "")
-
-
-def _today() -> str:
-    today = datetime.date.today()
-    return f"{today.strftime('%B')} {today.day}, {today.year}"
 
 
 class Macro:
@@ -89,18 +93,22 @@ class UserEnv:
 class Theorem:
     """A theorem-like environment and how it is numbered."""
 
-    __slots__ = ("title", "counter", "within", "numbered", "style")
+    __slots__ = ("title", "counter", "within", "numbered", "style", "key")
 
-    def __init__(self, title: str, counter: str, within: str | None, numbered: bool, style: str) -> None:
+    def __init__(self, title: str, counter: str, within: str | None, numbered: bool, style: str,
+                 key: str | None = None) -> None:
         self.title = title
         self.counter = counter
         self.within = within
         self.numbered = numbered
         self.style = style
+        #: For one that was never declared: what it is, whatever language names it.
+        self.key = key
 
 
 #: name -> (printed title, style). Available without any \newtheorem, so a
-#: note can say \begin{theorem} straight away.
+#: note can say \begin{theorem} straight away. The title is the English one:
+#: a note in another language is given that language's (``lang.NAMES``).
 BUILTIN_THEOREMS = {
     "theorem": ("Theorem", "plain"), "thm": ("Theorem", "plain"),
     "lemma": ("Lemma", "plain"), "lem": ("Lemma", "plain"),
@@ -116,7 +124,7 @@ BUILTIN_THEOREMS = {
     "remark": ("Remark", "remark"), "rem": ("Remark", "remark"), "note": ("Note", "remark"),
 }
 
-#: Unnumbered, proof-like blocks: name -> printed heading.
+#: Unnumbered, proof-like blocks: name -> printed heading, in English (see ``lang.NAMES``).
 PROOF_LIKE = {"proof": "Proof", "solution": "Solution", "answer": "Answer", "sketch": "Proof sketch"}
 
 SECTION_LEVELS = {
@@ -127,6 +135,7 @@ SECTION_LEVELS = {
 _ARG_RE = re.compile(r"#(#|[1-9])")
 _DELIMSIZE_RE = re.compile(r"\\delimsize(?![a-zA-Z@])")
 _SPACES_RE = re.compile(r"\s+")
+_HEBREW_LETTER_RE = re.compile("[\u05d0-\u05ea]")
 
 
 def plain_text(children: list) -> str:
@@ -151,7 +160,13 @@ def plain_text(children: list) -> str:
 
 
 def anchor_slug(number: str) -> str:
-    """"2.3" -> "2-3"; anything unusual is reduced to safe id characters."""
+    """"2.3" -> "2-3"; anything unusual is reduced to safe id characters.
+
+    A Hebrew letter (appendix א) becomes its place in the alphabet, "h1": two
+    appendices must not share an anchor because neither letter is Latin.
+    """
+    if not number.isascii():
+        number = _HEBREW_LETTER_RE.sub(lambda match: f"h{ord(match.group()) - 0x5cf}", number)
     return re.sub(r"[^0-9A-Za-z]+", "-", number).strip("-") or "x"
 
 
@@ -243,7 +258,25 @@ class State:
         for name, (title, style) in BUILTIN_THEOREMS.items():
             counter = "theorem" if options.shared_theorem_counter else title.lower()
             within = "section" if options.theorems_within == "section" else None
-            self.theorems[name] = Theorem(title, counter, within, True, style)
+            self.theorems[name] = Theorem(title, counter, within, True, style, key=title.lower())
+
+        # language and direction
+        self.language = options.language or DEFAULT_LANGUAGE  # the one in force
+        #: True once the language is said: by the options, the shared preamble or the note itself.
+        self.language_declared = options.language is not None
+        self.declared_direction = DIRECTION_OF[self.language] if self.language_declared else None
+        self.main_language: str | None = None  # the one in force where the text begins
+        #: (right to left, of them Hebrew, left to right): the letters of the note's own words.
+        self.letters = (0, 0, 0)
+        #: What a block must be written as, whatever its letters: set by \setRTL and
+        #: by a part that names its language, until the environment it is in ends.
+        self.forced_dir: str | None = None
+        #: True once the note has to do with a direction: then \L{...} is "left to right", not Ł,
+        #: and a name the engine writes is kept in one piece where the text runs the other way.
+        self.bidi = self.language_declared and DIRECTION_OF[self.language] == "rtl"
+        #: Whether the note has to do with one although nothing read so far says so: None until it is asked.
+        self.direction_signs: bool | None = None
+        self.footnote_dirs: list[str | None] = []
 
         # counters
         self.counters: dict[str, int] = {"equation": 0, "figure": 0, "table": 0, "footnote": 0}
@@ -293,16 +326,59 @@ class State:
             item["hint"] = hint
         self.diagnostics.append(item)
 
+    # ── language ──────────────────────────────────────────────────────────
+
+    def declare_language(self, language: str, direction: str) -> None:
+        """The note says what it is written in (babel's options, ``\\setmainlanguage``)."""
+        self.language = language
+        self.language_declared = True
+        self.declared_direction = direction
+        if direction == "rtl":
+            self.bidi = True
+
+    def detect_language(self, rtl: int, hebrew: int, ltr: int) -> None:
+        """A note that does not say is in the language most of its letters are in."""
+        self.letters = (rtl, hebrew, ltr)
+        if rtl:
+            self.bidi = True
+        if not self.language_declared:
+            self.language = "he" if hebrew * 2 > rtl + ltr else DEFAULT_LANGUAGE
+
+    def direction(self) -> str:
+        """The direction of the note as a whole: what a block without letters is written in."""
+        if self.opts.direction:
+            return self.opts.direction
+        if self.language_declared:
+            return self.declared_direction or "ltr"
+        rtl, _hebrew, ltr = self.letters
+        return "rtl" if rtl > ltr else "ltr"
+
+    def name(self, key: str) -> str:
+        """What ``key`` ("proof", "figure", ...) is called here and now."""
+        return name_of(key, self.language, self.macros)
+
+    def theorem_title(self, spec: Theorem) -> str:
+        return spec.title if spec.key is None else name_of(spec.key, self.language)
+
+    def today(self, language: str | None = None) -> str:
+        if self.opts.today is not None:
+            return self.opts.today
+        return format_date(self.opts.date, language or self.language)
+
+    def letter(self, n: int, upper: bool = False) -> str:
+        """A count in letters: a, b, c, or in a Hebrew note א, ב, ג."""
+        return to_hebrew(n) if self.language == "he" else to_alpha(n, upper)
+
     # ── counters ──────────────────────────────────────────────────────────
 
     def section_prefix(self) -> str:
         """Number of the current top-level section ("" before the first one)."""
         if self.sections[0]:
-            top = to_alpha(self.sections[0], True) if self.appendix else str(self.sections[0])
+            top = self.letter(self.sections[0], True) if self.appendix else str(self.sections[0])
             return f"{top}.{self.sections[1]}" if self.sections[1] else top
         if not self.sections[1]:
             return ""
-        return to_alpha(self.sections[1], True) if self.appendix else str(self.sections[1])
+        return self.letter(self.sections[1], True) if self.appendix else str(self.sections[1])
 
     def anonymous_id(self, prefix: str) -> str:
         """A unique anchor for something that has no number."""
@@ -337,7 +413,7 @@ class State:
         parts = []
         for lvl in range(first, level + 1):
             value = self.sections[lvl]
-            parts.append(to_alpha(value, True) if (self.appendix and lvl == first) else str(value))
+            parts.append(self.letter(value, True) if (self.appendix and lvl == first) else str(value))
         return ".".join(parts)
 
     # ── labels ────────────────────────────────────────────────────────────

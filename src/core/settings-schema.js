@@ -94,6 +94,12 @@ export const SCHEMA = [
     label: 'Wrap long lines', description: 'Break lines at the edge of the editor instead of scrolling sideways.', category: 'Editor', section: 'Text',
   },
   {
+    key: 'editor.direction', type: 'select', default: 'auto',
+    options: [choice('auto', 'Each line by its words'), choice('ltr', 'Every line from the left'), choice('rtl', 'Every line from the right')],
+    label: 'Direction of writing', description: 'A line of Hebrew or Arabic is written from the right. Commands and formulas keep their own order inside it.',
+    category: 'Editor', section: 'Text',
+  },
+  {
     key: 'editor.tabSize', type: 'number', default: 2, min: 1, max: 8, step: 1, integer: true,
     label: 'Indent width', description: 'Spaces inserted by Tab and used to indent environments.', category: 'Editor', section: 'Text',
   },
@@ -264,8 +270,9 @@ export const SCHEMA = [
   },
   {
     key: 'preview.equationNumbers', type: 'select', default: 'right',
-    options: [choice('right', 'Right'), choice('left', 'Left')],
-    label: 'Equation numbers', description: 'The side on which equation numbers are placed.', category: 'Preview', section: 'Formulas',
+    options: [choice('right', 'Where the line ends'), choice('left', 'Where the line begins')],
+    label: 'Equation numbers', description: 'The side on which equation numbers are placed. A line ends on the right, and on the left in a note written from the right.',
+    category: 'Preview', section: 'Formulas',
   },
   {
     key: 'preview.remoteImages', type: 'boolean', default: true,
@@ -274,6 +281,18 @@ export const SCHEMA = [
   },
 
   /* ── Document ───────────────────────────────────────────── */
+  {
+    key: 'document.language', type: 'select', default: 'auto',
+    options: [choice('auto', 'By the words of the note'), choice('en', 'English'), choice('he', 'Hebrew \u2014 \u05e2\u05d1\u05e8\u05d9\u05ea')],
+    label: 'Language', description: 'What theorems, proofs, figures and the date are called, and the letters lists are counted with. A note that names its language (\\usepackage[hebrew]{babel}) is in that one, whatever is chosen here.',
+    category: 'Document', section: 'Language',
+  },
+  {
+    key: 'document.direction', type: 'select', default: 'auto',
+    options: [choice('auto', 'Each paragraph by its words'), choice('ltr', 'Everything from the left'), choice('rtl', 'Everything from the right')],
+    label: 'Direction of writing', description: 'A paragraph in Hebrew is set from the right and one in English from the left, whichever note they are in. Formulas are always set from the left, and a part of a note that says which way it is written (\\begin{RTL}, \\begin{hebrew}) is written that way.',
+    category: 'Document', section: 'Language',
+  },
   {
     key: 'document.numberSections', type: 'boolean', default: true,
     label: 'Number sections', description: 'Print section numbers.', category: 'Document', section: 'Numbering',
