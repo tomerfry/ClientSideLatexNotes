@@ -2,6 +2,7 @@
  * modules mount themselves into the regions returned by mountShell(). */
 
 import { h } from '../core/dom.js';
+import { formatCount } from '../core/util.js';
 import { icon } from './icons.js';
 
 function brand() {
@@ -10,17 +11,7 @@ function brand() {
   return h('div', { class: 'brand', title: 'Lemma' }, mark, 'Lemma', h('span', { class: 'brand-tag' }, 'live LaTeX notes'));
 }
 
-function welcome() {
-  const mark = icon('logo');
-  mark.setAttribute('class', 'welcome-mark');
-  return h(
-    'div',
-    { class: 'welcome' },
-    mark,
-    h('h1', 'Lemma'),
-    h('p', 'Live LaTeX notes, compiled in your browser by a Python engine. Nothing leaves your machine.'),
-  );
-}
+const plural = (count, word) => `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
 
 export function mountShell(root) {
   const topbarActions = h('div', { class: 'topbar-group', id: 'topbar-actions' });
@@ -28,29 +19,74 @@ export function mountShell(root) {
 
   const sidebar = h('aside', { class: 'sidebar', id: 'sidebar', hidden: true });
   const editorPane = h('section', { class: 'pane pane-editor', id: 'pane-editor', 'aria-label': 'Editor' });
-  const previewPane = h('section', { class: 'pane pane-preview', id: 'pane-preview', 'aria-label': 'Preview' }, welcome());
-  const splitter = h('div', { class: 'splitter', id: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });
+  const previewPane = h('section', { class: 'pane pane-preview', id: 'pane-preview', 'aria-label': 'Preview' });
+  const splitter = h('div', {
+    class: 'splitter', id: 'splitter', role: 'separator', tabIndex: 0,
+    'aria-orientation': 'vertical', 'aria-label': 'Resize the editor and the preview', 'aria-controls': 'pane-editor',
+  });
   const workspace = h('main', { class: 'workspace', id: 'workspace' }, editorPane, splitter, previewPane);
 
   const engineDot = h('span', { class: 'status-dot', dataset: { state: 'idle' } });
   const engineText = h('span', 'engine not started');
-  const versionText = h('span', { class: 'status-item' });
+  const problems = h('button', { class: 'status-item status-button', id: 'status-problems', type: 'button', hidden: true });
+  const timing = h('span', { class: 'status-item', id: 'status-timing', title: 'Time the engine took to compile the note' });
+  const position = h('span', { class: 'status-item', id: 'status-position' });
+  const counts = h('span', { class: 'status-item', id: 'status-counts' });
+  const versionText = h('span', { class: 'status-item status-version' });
   const statusbar = h(
     'footer',
     { class: 'statusbar' },
-    h('span', { class: 'status-item', id: 'status-engine' }, engineDot, engineText),
+    h('span', { class: 'status-item', id: 'status-engine', role: 'status' }, engineDot, engineText),
+    problems,
     h('span', { class: 'status-spacer' }),
-    versionText,
+    timing, position, counts, versionText,
   );
 
   root.replaceChildren(topbar, sidebar, workspace, statusbar);
 
+  let problemsAction = null;
+  problems.addEventListener('click', () => problemsAction?.());
+
   return {
     topbar, topbarActions, sidebar, workspace, editorPane, previewPane, splitter, statusbar,
+
     setEngineStatus(state, text) {
       engineDot.dataset.state = state;
       engineText.textContent = text;
     },
+
+    /** Show how many problems the note has; `onClick` goes to the next one. */
+    setProblems({ errors = 0, warnings = 0, notes = 0 }, onClick = null) {
+      problemsAction = onClick;
+      problems.hidden = false;
+      const parts = [];
+      if (errors) parts.push(h('span', { class: 'status-count', dataset: { severity: 'error' } }, icon('close'), String(errors)));
+      if (warnings) parts.push(h('span', { class: 'status-count', dataset: { severity: 'warning' } }, icon('warning'), String(warnings)));
+      if (notes) parts.push(h('span', { class: 'status-count', dataset: { severity: 'info' } }, icon('info'), String(notes)));
+      if (parts.length === 0) {
+        problems.replaceChildren(h('span', { class: 'status-count', dataset: { severity: 'ok' } }, icon('check'), 'No problems'));
+        problems.title = 'The note compiles cleanly';
+        problems.disabled = true;
+        return;
+      }
+      const words = [errors && plural(errors, 'error'), warnings && plural(warnings, 'warning'), notes && plural(notes, 'note')];
+      problems.replaceChildren(...parts);
+      problems.title = `${words.filter(Boolean).join(', ')} \u2014 click to go to the next one`;
+      problems.disabled = false;
+    },
+
+    setCompileTime(ms) {
+      timing.textContent = ms == null ? '' : `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+    },
+
+    setCursor(line, column) {
+      position.textContent = `Ln ${line}, Col ${column}`;
+    },
+
+    setCounts({ words, formulas }) {
+      counts.textContent = `${plural(words, 'word')} \u00b7 ${plural(formulas, 'formula')}`;
+    },
+
     setVersion(text) {
       versionText.textContent = text;
     },

@@ -52,11 +52,15 @@
 
   --syn-command: #8fd3e8;
   --syn-math: #f3d67a;
+  --syn-math-command: #f0b27a;
   --syn-env: #f29aa8;
   --syn-brace: #9fb0a7;
   --syn-arg: #a5dd9b;
   --syn-number: #c9a8f0;
-  --syn-comment: #5f746b;
+  --syn-operator: #c9a8f0;
+  --syn-heading: #ffffff;
+  --syn-verbatim: #b7c2ba;
+  --syn-comment: #6c8178;
   --syn-error: #ff8f8f;
 
   --paper: #19241f;
@@ -64,6 +68,7 @@
   --ink-dim: #b7c2ba;
   --rule: #384b44;
   --doc-accent: #f3d67a;
+  --doc-accent-2: #8fd3e8;
   --doc-link: #8fd3e8;
 
   --grid: rgba(236, 235, 225, .035);

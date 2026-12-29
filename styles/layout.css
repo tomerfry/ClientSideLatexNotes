@@ -36,21 +36,44 @@
 
 .pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-editor { flex: 0 0 var(--split, 50%); background: var(--bg); }
+.pane-editor > .cm-editor { flex: 1 1 auto; min-height: 0; }
+.cm-editor .cm-content:focus-visible, .cm-editor .cm-scroller:focus-visible { box-shadow: none; }   /* the caret shows the focus */
 .pane-preview { flex: 1 1 0; background: var(--paper); }
+
 .splitter {
-  flex: 0 0 5px; cursor: col-resize; background: var(--line);
+  position: relative; flex: 0 0 1px; z-index: 3;
+  background: var(--line); cursor: col-resize; touch-action: none;
   transition: background var(--dur) var(--ease);
 }
-.splitter:hover, .splitter.dragging { background: var(--accent); }
+.splitter::after { content: ""; position: absolute; inset: 0 -4px; }   /* a wider target than the line */
+.splitter:hover, .splitter.dragging, .splitter:focus-visible { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); border-radius: 0; }
 
-/* ── empty / welcome state ─────────────────────────────────── */
-.welcome {
-  margin: auto; padding: 2rem; max-width: 34rem; text-align: center;
-  color: var(--text-dim);
+/* which panes, and where */
+.workspace[data-mode="editor"] > .pane-preview, .workspace[data-mode="editor"] > .splitter,
+.workspace[data-mode="preview"] > .pane-editor, .workspace[data-mode="preview"] > .splitter { display: none; }
+.workspace[data-mode="editor"] > .pane-editor { flex: 1 1 0; }
+.workspace[data-side="left"] { flex-direction: row-reverse; }
+.workspace[data-side="below"] { flex-direction: column; }
+.workspace[data-side="below"] > .splitter { cursor: row-resize; }
+.workspace[data-side="below"] > .splitter::after { inset: -4px 0; }
+.workspace.resizing { user-select: none; }
+.workspace.resizing > .pane { pointer-events: none; }
+
+@media (max-width: 760px) {
+  .workspace, .workspace[data-side] { flex-direction: column; }
+  .workspace > .splitter { cursor: row-resize; }
+  .workspace > .splitter::after { inset: -6px 0; }
+  .brand-tag { display: none; }
 }
-.welcome-mark { width: 64px; height: 64px; color: var(--accent); stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
-.welcome h1 { margin: .6rem 0 .3rem; font: italic 400 2.1rem var(--font-doc); color: var(--text); }
-.welcome p { font-size: 14px; }
+
+.segmented {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-s);
+}
+.segmented > .btn { width: 30px; height: 24px; border: 0; border-radius: 3px; }
+.segmented > .btn[aria-pressed="true"] { background: var(--bg-3); color: var(--accent); }
+
+.app-failed { display: grid; place-content: center; padding: 2rem; color: var(--err); }
 
 /* ── status bar ────────────────────────────────────────────── */
 .statusbar {
@@ -70,4 +93,16 @@
 .status-dot[data-state="busy"] { background: var(--info); animation: status-pulse .6s var(--ease) infinite alternate; }
 .status-dot[data-state="error"] { background: var(--err); }
 .status-spacer { flex: 1; }
+.status-button { height: 20px; padding: 0 6px; background: none; border: 0; border-radius: 4px; cursor: pointer; gap: 9px; }
+.status-button:hover:not(:disabled) { background: var(--bg-3); color: var(--text); }
+.status-button:disabled { cursor: default; }
+.status-count { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.status-count .icon-svg { width: 13px; height: 13px; stroke-width: 2.2; }
+.status-count[data-severity="error"] { color: var(--err); }
+.status-count[data-severity="warning"] { color: var(--warn); }
+.status-count[data-severity="info"] { color: var(--info); }
+.status-count[data-severity="ok"] { color: var(--text-faint); }
+.status-version { color: var(--text-faint); }
+#status-position, #status-timing { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { #status-counts, #status-timing, .status-version { display: none; } }
 @keyframes status-pulse { from { opacity: .45; transform: scale(.75); } to { opacity: 1; transform: scale(1.1); } }
