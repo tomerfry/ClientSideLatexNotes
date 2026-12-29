@@ -1,0 +1,39 @@
+# Contributing
+
+## Workflow
+
+`main` is always deployable: every push to it is tested and published to
+GitHub Pages. All changes therefore arrive through pull requests.
+
+1. Branch from `main`: `feat/<topic>`, `fix/<topic>`, `docs/<topic>` or `chore/<topic>`.
+2. Commit in small steps using [Conventional Commits](https://www.conventionalcommits.org)
+   (`feat(engine): number align rows`, `fix(editor): …`, `test: …`, `docs: …`).
+3. Run `npm test` locally.
+4. Open a pull request. Describe *what* changed and *why*, and how you verified it.
+   CI (`.github/workflows/ci.yml`) must be green before merging.
+5. Merge with a merge commit so the history shows which commits belong to which change.
+
+## Ground rules
+
+- **No build step.** The browser runs the files in the repository as they are:
+  plain ES modules, plain CSS. Third-party code is vendored under `vendor/`
+  with its licence and a script that reproduces it.
+- **The engine is pure Python.** `python/texnotes/` may import only the
+  standard library, so it loads under Pyodide without downloading packages and
+  can be tested natively. A test enforces this.
+- **Engine files are listed in `python/manifest.json`.** The worker downloads
+  the engine file by file from that list; `npm run check` fails if it drifts.
+- **Relative URLs only.** The site is served from a sub-path on GitHub Pages
+  (`/ClientSideLatexNotes/`), so never start a URL with `/`.
+- **Every colour is a token.** Components use the custom properties from
+  `styles/tokens.css`; a hard-coded colour breaks theming.
+- **Test what you add.** Engine behaviour goes in `tests/python/`, browser-side
+  logic that can run without a DOM goes in `tests/js/`.
+
+## Tests
+
+```sh
+npm run check      # syntax of every JS file, import targets, engine manifest
+npm run test:py    # python -m unittest discover -s tests/python
+npm run test:js    # node --test
+```
