@@ -236,6 +236,21 @@ a note of 1 600 blocks that was the difference between 340 ms and 60 ms per
 keystroke. "The paragraph after a heading" and the like are classes set by the
 engine, and space between siblings comes from collapsing margins.
 
+`\hfill` pushes apart what stands on either side of it on its line. The
+engine writes such a line as a row (`.row`, a flex container) of its sides
+(`.side`) with the fills between them, and the fills grow. A row ends where
+the paragraph does and at `\\`, so the head of a sheet,
+`Course \hfill Date \\ Name \hfill Term`, is two rows; a line without a fill
+is written as it always was. Every piece of a flex row loses the space at
+its ends, which is why a side is one element: when the paragraph itself was
+the row, each word, formula and emphasised word was a piece of it, and
+"Solve $x$ for real $x$." on a line with `\hfill` was written without its
+spaces, and `\\` did not end the row. The indent of the paragraph belongs to
+the side it begins with (`.row.first`). Two things are not TeX's: where a
+side takes more than one line, what follows the fill is on a line of its
+own, at the far margin; and a fill inside an emphasised or coloured group
+does nothing, since it is not on a line of the paragraph.
+
 ## Text written from the right
 
 The engine says which way the note and each of its blocks is written
