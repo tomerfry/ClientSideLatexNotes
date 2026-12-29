@@ -251,6 +251,9 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .proof { margin: .9em 0 1.2em; }
 .proof-head { font-style: italic; }
 .qed { float: inline-end; margin-inline-start: 1em; }
+/* Where the last line has no room for the mark, the mark goes under it. The paragraph holds it
+   there: left to itself it hangs out below the proof, over the first line of what follows. */
+:is(p, .p):has(> .qed) { display: flow-root; }
 
 /* ── other environments ────────────────────────────────────── */
 .env { margin: 1em 0; }

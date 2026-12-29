@@ -251,6 +251,15 @@ side takes more than one line, what follows the fill is on a line of its
 own, at the far margin; and a fill inside an emphasised or coloured group
 does nothing, since it is not on a line of the paragraph.
 
+The end-of-proof mark is a float at the end of the proof's last paragraph:
+beside its last line where the line has room, under it where it has not.
+The paragraph that holds the mark is a flow root (`:has(> .qed)`), so the
+mark is inside it either way. Left to itself a mark under the last line hung
+out below the proof and over what follows, and cut the first line of that
+short where the line reached so far. It hung out at 31 of 501 widths after a
+sentence, and at every width after a displayed formula or a list, where the
+mark has a paragraph to itself.
+
 ## Text written from the right
 
 The engine says which way the note and each of its blocks is written

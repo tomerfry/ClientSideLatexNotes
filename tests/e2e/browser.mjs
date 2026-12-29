@@ -454,6 +454,57 @@ try {
     await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
   });
 
+  await step('the end-of-proof mark stays inside its proof, beside the last line or under it', async () => {
+    const kept = await lemma((app) => app.editor.text);
+    await replaceText([
+      '\\begin{proof}Suppose the claim fails for some point of the space and take the least such point of them.\\end{proof}', '',
+      'The paragraph that follows the proof has words enough to reach the far margin on its first line, and then some more of them.', '',
+      '\\begin{proof}It is enough to see that \\[ a^2 + b^2 = c^2. \\]\\end{proof}', '',
+      'The paragraph that follows the second proof has words enough to reach the far margin on its first line, and more.', '',
+    ].join('\n'));
+    await note.getByText('second proof').waitFor({ timeout: STEP_TIMEOUT });
+    await settled();
+    const found = await page.evaluate(() => {
+      const doc = document.querySelector('.preview-host').shadowRoot.querySelector('.doc');
+      const box = (element) => element.getBoundingClientRect();
+      // Where the lowest line of a proof's words ends, its mark aside.
+      const lowest = (proof, mark) => {
+        let bottom = -Infinity;
+        const walker = document.createTreeWalker(proof, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (mark.contains(node) || node.data.trim() === '' || node.parentElement.closest('.katex-mathml')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) bottom = Math.max(bottom, rect.bottom);
+        }
+        return bottom;
+      };
+      const marks = [...doc.querySelectorAll('.qed')];
+      const seen = marks.map(() => ({ beside: 0, under: 0, outside: 0, over: 0 }));
+      for (let width = 200; width <= 700; width += 1) {
+        doc.style.width = `${width}px`;
+        marks.forEach((mark, index) => {
+          const proof = mark.closest('.proof');
+          const at = box(mark);
+          seen[index][at.top >= lowest(proof, mark) - 8 ? 'under' : 'beside'] += 1;
+          if (at.bottom > box(proof).bottom + 1) seen[index].outside += 1;
+          if (at.bottom > box(proof.nextElementSibling).top + 1) seen[index].over += 1;
+        });
+      }
+      doc.style.width = '';
+      return seen;
+    });
+    // After words the mark is beside them where the line has room for it, and under them where it has not.
+    assert.ok(found[0].beside > 300 && found[0].under > 10, `beside the last line at ${found[0].beside} widths, under it at ${found[0].under}`);
+    // After a displayed formula it is always under.
+    assert.deepEqual([found[1].beside, found[1].under], [0, 501]);
+    // Left to itself, a mark under the last line hung out below the proof and shortened the line that follows.
+    assert.deepEqual(found.map(({ outside, over }) => [outside, over]), [[0, 0], [0, 0]], 'at no width does the mark leave its proof, or reach what follows it');
+    assert.match(await status('problems'), /No problems/);
+    await replaceText(kept);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
+  });
+
   await step('a double click in the preview leads to the source', async () => {
     await note.locator('.sec', { hasText: 'Structure' }).dblclick();
     const line = await until(
