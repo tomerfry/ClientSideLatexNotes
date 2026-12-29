@@ -26,7 +26,7 @@
 .menu-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .menu-item kbd { margin-left: 1.2em; border: 0; background: none; color: var(--text-faint); font-weight: 400; }
 .menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
-.menu-heading { padding: 4px 10px 2px; color: var(--text-faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.menu-heading { padding: 4px 10px 2px; color: var(--text-faint); font-size: calc(var(--u) * 11); letter-spacing: .06em; text-transform: uppercase; }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-3px); } }
 
 /* ── dialog ────────────────────────────────────────────────── */
@@ -38,7 +38,15 @@
 }
 .dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .dialog[open] { animation: dialog-in var(--dur) var(--ease); }
-.dialog-title { font: italic 400 1.35rem/1.25 var(--font-doc); overflow-wrap: anywhere; }
+/* What a question is about, item by item: the name, the value in full, and why it matters. */
+.dialog-list { margin: 12px 0 0; }
+.dialog-list dt { font-weight: 600; }
+.dialog-list dd { margin: 2px 0 10px; color: var(--text-dim); }
+.dialog-list code {
+  display: block; margin-bottom: 4px; padding: 5px 8px; border-radius: var(--radius-s);
+  background: var(--bg-inset); color: var(--text); font-family: var(--font-mono); font-size: .92em; overflow-wrap: anywhere; user-select: all;
+}
+.dialog-title { font: italic 400 calc(var(--u) * 21.6)/1.25 var(--font-doc); overflow-wrap: anywhere; }
 .dialog-text { margin-top: .6em; color: var(--text-dim); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .dialog .btn.danger { background: color-mix(in srgb, var(--err) 16%, var(--bg-3)); border-color: color-mix(in srgb, var(--err) 50%, var(--line)); }
@@ -78,4 +86,4 @@
 }
 .drop-card { display: grid; justify-items: center; gap: 6px; max-width: 22rem; padding: 1rem; color: var(--text-dim); text-align: center; }
 .drop-card .icon-svg { width: 34px; height: 34px; color: var(--accent); }
-.drop-card b { font: italic 400 1.6rem var(--font-doc); color: var(--text); }
+.drop-card b { font: italic 400 calc(var(--u) * 25.6) var(--font-doc); color: var(--text); }

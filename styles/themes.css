@@ -1,0 +1,299 @@
+/* The other themes: the same names as tokens.css, other values.
+ *
+ * A theme is listed in src/app/themes.js (its name, whether it is dark, the
+ * paper it draws behind the note) and given its colours here.
+ */
+
+/* ── blueprint: white lines on drafting blue ─────────────────── */
+[data-theme="blueprint"] {
+  color-scheme: dark;
+  --bg: #0f2a4a;
+  --bg-2: #12325a;
+  --bg-3: #1a406f;
+  --bg-inset: #0b2140;
+  --line: #24507f;
+  --line-strong: #3a6ea5;
+
+  --text: #eaf2fb;
+  --text-dim: #b3cbe6;
+  --text-faint: #8fb0d6;
+
+  --accent: #ffcf6b;
+  --accent-ink: #201600;
+  --accent-2: #8fdcff;
+  --ok: #92e6ab;
+  --warn: #ffbb73;
+  --err: #ffa3b0;
+  --info: #8fdcff;
+
+  --syn-command: #8fdcff;
+  --syn-math: #ffcf6b;
+  --syn-math-command: #ffb38a;
+  --syn-env: #ffa6c9;
+  --syn-brace: #a3bcdb;
+  --syn-arg: #a8e6a1;
+  --syn-number: #cdbcff;
+  --syn-operator: #cdbcff;
+  --syn-heading: #ffffff;
+  --syn-verbatim: #c3d4ea;
+  --syn-comment: #8fb0d6;
+  --syn-error: #ff9c9c;
+
+  --paper: #10305a;
+  --ink: #f2f7fd;
+  --ink-dim: #b9cee8;
+  --rule: #3a6ea5;
+  --doc-accent: #ffcf6b;
+  --doc-accent-2: #8fdcff;
+  --doc-link: #8fdcff;
+
+  --grid: rgba(170, 210, 255, .07);
+  --grid-major: rgba(170, 210, 255, .13);
+  --selection: rgba(143, 220, 255, .26);
+  --shadow: 0 12px 34px rgba(0, 8, 24, .5);
+}
+
+/* ── graph paper: an exercise book, blue squares and blue-black ink ── */
+[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #f1f4f7;
+  --bg-2: #f9fafc;
+  --bg-3: #e4e9ef;
+  --bg-inset: #ffffff;
+  --line: #d3dae2;
+  --line-strong: #aebac7;
+
+  --text: #18222e;
+  --text-dim: #455464;
+  --text-faint: #5d6c7d;
+
+  --accent: #1a56a8;
+  --accent-ink: #ffffff;
+  --accent-2: #0b6b80;
+  --ok: #17693a;
+  --warn: #8f5200;
+  --err: #b3261e;
+  --info: #1a56a8;
+
+  --syn-command: #1a4f95;
+  --syn-math: #9c3a10;
+  --syn-math-command: #8a5200;
+  --syn-env: #9a1c5b;
+  --syn-brace: #586879;
+  --syn-arg: #17693a;
+  --syn-number: #6232c4;
+  --syn-operator: #6232c4;
+  --syn-heading: #0d151e;
+  --syn-verbatim: #3c4957;
+  --syn-comment: #5d6c7d;
+  --syn-error: #c21d1d;
+
+  --paper: #fdfdfb;
+  --ink: #141d27;
+  --ink-dim: #4a5868;
+  --rule: #c1cbd6;
+  --doc-accent: #1a4f95;
+  --doc-accent-2: #9c3a10;
+  --doc-link: #1a4f95;
+
+  --grid: rgba(26, 86, 168, .085);
+  --grid-major: rgba(26, 86, 168, .16);
+  --selection: rgba(26, 86, 168, .2);
+  --shadow: 0 12px 34px rgba(30, 45, 60, .18);
+}
+
+/* ── manuscript: brown ink on parchment, headings in rubric red ── */
+[data-theme="manuscript"] {
+  color-scheme: light;
+  --bg: #efe6d2;
+  --bg-2: #f5eedd;
+  --bg-3: #e5d9bf;
+  --bg-inset: #fbf6e9;
+  --line: #d6c8a8;
+  --line-strong: #b5a078;
+
+  --text: #2b2214;
+  --text-dim: #564731;
+  --text-faint: #6b5a40;
+
+  --accent: #8c2f1b;
+  --accent-ink: #fff8ea;
+  --accent-2: #1c5566;
+  --ok: #37611b;
+  --warn: #7d5100;
+  --err: #9d1038;
+  --info: #1c5566;
+
+  --syn-command: #1c5566;
+  --syn-math: #8c2f1b;
+  --syn-math-command: #874000;
+  --syn-env: #732a5d;
+  --syn-brace: #66563e;
+  --syn-arg: #37611b;
+  --syn-number: #553a93;
+  --syn-operator: #553a93;
+  --syn-heading: #1b1409;
+  --syn-verbatim: #4b3e2a;
+  --syn-comment: #6b5a40;
+  --syn-error: #ab102c;
+
+  --paper: #f8f1df;
+  --ink: #281e10;
+  --ink-dim: #594a33;
+  --rule: #c9b993;
+  --doc-accent: #8c2f1b;
+  --doc-accent-2: #1c5566;
+  --doc-link: #1c5566;
+
+  --grid: rgba(92, 77, 54, .07);
+  --grid-major: transparent;
+  --selection: rgba(140, 47, 27, .18);
+  --shadow: 0 12px 34px rgba(60, 45, 20, .2);
+}
+
+/* ── monokai: the editor palette, pink in the lead ───────────── */
+[data-theme="monokai"] {
+  color-scheme: dark;
+  --bg: #272822;
+  --bg-2: #1e1f1c;
+  --bg-3: #34352f;
+  --bg-inset: #171814;
+  --line: #3b3c35;
+  --line-strong: #5b5c4e;
+
+  --text: #f8f8f2;
+  --text-dim: #cfcfc2;
+  --text-faint: #a59f85;
+
+  --accent: #f92672;
+  --accent-ink: #111110;
+  --accent-2: #66d9ef;
+  --ok: #a6e22e;
+  --warn: #fd971f;
+  --err: #ff7a72;
+  --info: #66d9ef;
+
+  --syn-command: #f92672;
+  --syn-math: #e6db74;
+  --syn-math-command: #fd971f;
+  --syn-env: #66d9ef;
+  --syn-brace: #b9b9aa;
+  --syn-arg: #a6e22e;
+  --syn-number: #ae81ff;
+  --syn-operator: #ae81ff;
+  --syn-heading: #f8f8f2;
+  --syn-verbatim: #cfcfc2;
+  --syn-comment: #9a957c;
+  --syn-error: #ff7a72;
+
+  --paper: #272822;
+  --ink: #f8f8f2;
+  --ink-dim: #cfcfc2;
+  --rule: #49483e;
+  --doc-accent: #f92672;
+  --doc-accent-2: #66d9ef;
+  --doc-link: #66d9ef;
+
+  --grid: rgba(248, 248, 242, .04);
+  --grid-major: transparent;
+  --selection: rgba(174, 129, 255, .3);
+  --shadow: 0 12px 34px rgba(0, 0, 0, .45);
+}
+
+/* ── midnight: near black, for a dark room ───────────────────── */
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg: #0b0d12;
+  --bg-2: #10131a;
+  --bg-3: #1a1f2b;
+  --bg-inset: #07090d;
+  --line: #232a3a;
+  --line-strong: #3a4560;
+
+  --text: #f2f4f8;
+  --text-dim: #b4bccb;
+  --text-faint: #8794a9;
+
+  --accent: #a3b8ff;
+  --accent-ink: #0b1020;
+  --accent-2: #7ee0c3;
+  --ok: #86e29b;
+  --warn: #ffc46b;
+  --err: #ff8a9a;
+  --info: #8ecbff;
+
+  --syn-command: #8ecbff;
+  --syn-math: #ffd98a;
+  --syn-math-command: #ffb08a;
+  --syn-env: #ff9ad1;
+  --syn-brace: #97a3b8;
+  --syn-arg: #9be7a8;
+  --syn-number: #c7b3ff;
+  --syn-operator: #c7b3ff;
+  --syn-heading: #ffffff;
+  --syn-verbatim: #c2cad8;
+  --syn-comment: #8794a9;
+  --syn-error: #ff8080;
+
+  --paper: #0e1117;
+  --ink: #f4f6fa;
+  --ink-dim: #b4bccb;
+  --rule: #2c3550;
+  --doc-accent: #a3b8ff;
+  --doc-accent-2: #7ee0c3;
+  --doc-link: #8ecbff;
+
+  --grid: rgba(180, 195, 230, .13);
+  --grid-major: transparent;
+  --selection: rgba(163, 184, 255, .28);
+  --shadow: 0 14px 40px rgba(0, 0, 0, .6);
+}
+
+/* ── daylight: black on white, nothing else ──────────────────── */
+[data-theme="daylight"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-2: #f5f6f8;
+  --bg-3: #e8ebef;
+  --bg-inset: #ffffff;
+  --line: #dde1e6;
+  --line-strong: #b7bfc9;
+
+  --text: #1b1f24;
+  --text-dim: #4a535e;
+  --text-faint: #626b76;
+
+  --accent: #2a63cc;
+  --accent-ink: #ffffff;
+  --accent-2: #0b6b80;
+  --ok: #1a7431;
+  --warn: #8a5d00;
+  --err: #c41f2b;
+  --info: #0a5fc7;
+
+  --syn-command: #0550ae;
+  --syn-math: #953800;
+  --syn-math-command: #7d4e00;
+  --syn-env: #a40e63;
+  --syn-brace: #57606a;
+  --syn-arg: #116329;
+  --syn-number: #6639ba;
+  --syn-operator: #6639ba;
+  --syn-heading: #0b0f14;
+  --syn-verbatim: #424a53;
+  --syn-comment: #626b76;
+  --syn-error: #cf222e;
+
+  --paper: #ffffff;
+  --ink: #16191d;
+  --ink-dim: #4d5661;
+  --rule: #ccd2d9;
+  --doc-accent: #1f55b5;
+  --doc-accent-2: #953800;
+  --doc-link: #0550ae;
+
+  --grid: rgba(27, 31, 36, .06);
+  --grid-major: transparent;
+  --selection: rgba(42, 99, 204, .2);
+  --shadow: 0 12px 34px rgba(27, 31, 36, .16);
+}

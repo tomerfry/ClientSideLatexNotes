@@ -21,6 +21,7 @@
   .app { display: block; height: auto; }
   .topbar, .sidebar, .sidebar-backdrop, .statusbar, .pane-editor, .splitter,
   .preview-notice, .toasts, .menu, .dialog, .drop-target { display: none !important; }
+  .preview-scroll { background-image: none !important; }
   .workspace { display: block; }
   .workspace > .pane-preview { display: block !important; background: #fff; }
   .preview-scroll { overflow: visible; background: none; }

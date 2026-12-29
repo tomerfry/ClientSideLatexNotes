@@ -7,6 +7,11 @@
  * Naming: surfaces go bg -> bg-2 -> bg-3 (page, panel, raised); text goes
  * text -> text-dim -> text-faint. `paper`/`ink` belong to the rendered note,
  * `syn-*` to editor syntax highlighting.
+ *
+ * The colours are declared for `[data-theme]` and not for the root alone: any
+ * element that names a theme shows it, which is how the settings dialog draws
+ * a small sample of each. tests/js/themes.test.js holds every theme to the
+ * same list of names and to the contrast its text needs.
  */
 
 :root {
@@ -28,8 +33,13 @@
   --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, Menlo, monospace;
   --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif;
   --ui-size: 13px;
+  /* A thirteenth of it: the sizes of the interface's text are multiples of this, so that all of it
+     follows the setting. calc(var(--u) * 12) is 12px while the text is 13px. */
+  --u: calc(var(--ui-size) / 13);
+}
 
-  /* ── chalkboard (default theme) ───────────────────────────── */
+/* ── chalkboard (the default theme): chalk on green slate ───── */
+:root, [data-theme="chalkboard"] {
   color-scheme: dark;
   --bg: #16201d;
   --bg-2: #1b2723;
@@ -40,7 +50,7 @@
 
   --text: #ecebe1;
   --text-dim: #a8b5ad;
-  --text-faint: #6f8279;
+  --text-faint: #869a90;
 
   --accent: #f3d67a;
   --accent-ink: #1c1a0c;
@@ -60,7 +70,7 @@
   --syn-operator: #c9a8f0;
   --syn-heading: #ffffff;
   --syn-verbatim: #b7c2ba;
-  --syn-comment: #6c8178;
+  --syn-comment: #7f958b;
   --syn-error: #ff8f8f;
 
   --paper: #19241f;
@@ -72,7 +82,12 @@
   --doc-link: #8fd3e8;
 
   --grid: rgba(236, 235, 225, .035);
+  --grid-major: transparent;
   --selection: rgba(143, 211, 232, .24);
   --shadow: 0 12px 34px rgba(0, 0, 0, .38);
+}
+
+/* What follows from a theme's colours, worked out again wherever a theme is named. */
+:root, [data-theme] {
   --focus: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
 }

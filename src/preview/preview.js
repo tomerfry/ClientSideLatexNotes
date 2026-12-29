@@ -129,6 +129,7 @@ export class Preview {
 
     this.#math.setOptions(this.#mathOptions());
     this.#stops.push(settings.watch('preview.', (value, key) => this.#settingChanged(key), { immediate: false }));
+    this.#stops.push(settings.watch('appearance.motion', (value) => this.#page.classList.toggle('still', value === 'reduced'), { immediate: true }));
     for (const key of Object.keys(STYLE_VARIABLES)) this.#applyVariable(key);
     for (const key of Object.keys(STYLE_CLASSES)) this.#doc.classList.toggle(STYLE_CLASSES[key], settings.get(key));
   }
@@ -354,7 +355,7 @@ export class Preview {
   }
 
   #scrollBy(distance) {
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = this.#settings.get('appearance.motion') === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches;
     const far = Math.abs(distance) > this.#scroller.clientHeight * 2;
     this.#scroller.scrollTo({ top: this.#scroller.scrollTop + distance, behavior: reduced || far ? 'auto' : 'smooth' });
   }
