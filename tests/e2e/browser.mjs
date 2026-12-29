@@ -6,8 +6,9 @@
  * typing updates the preview, problems are marked, the preview leads back to
  * the source, suggestions open and are taken with the keyboard, notes are
  * kept, found, thrown away, exported and imported, two tabs do not undo each
- * other, a reload loses nothing, and every setting can be changed, searched
- * for, put back and carried to another browser, the theme first of all.
+ * other, a reload loses nothing, every setting can be changed, searched
+ * for, put back and carried to another browser, the theme first of all, and
+ * Emacs and Vim edit the source with their own keys.
  *
  * The run is self-contained: the Python runtime comes from the `pyodide`
  * package installed next to this file instead of the CDN, and the test fails
@@ -1909,6 +1910,102 @@ try {
     await until(() => tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), (name) => name === 'Engine', 'the last category to be marked');
     const engine = await tab.locator('.settings-cat[aria-current="true"]').boundingBox();
     assert.ok(engine.x >= 0 && engine.x + engine.width <= 390, 'and it is in sight');
+    await visitor.close();
+  });
+
+  /* ── the keys of other editors ── */
+  await step('Emacs and Vim edit the source with their own keys, and a suggestion is taken as before', async () => {
+    const { visitor, tab, app } = await visit();
+    await tab.waitForFunction(() => document.querySelector('#status-timing').textContent.trim() !== '', null, { timeout: BOOT_TIMEOUT });   // the engine is there to suggest
+    const text = () => app((lemma) => lemma.editor.text);
+    const cursor = () => app((lemma) => {
+      const { main } = lemma.editor.view.state.selection;
+      const line = lemma.editor.view.state.doc.lineAt(main.head);
+      return [line.number, main.head - line.from];
+    });
+    const selected = () => app((lemma) => lemma.editor.view.state.selection.main.to - lemma.editor.view.state.selection.main.from);
+    const write = (source, at = source.length) => tab.evaluate(([doc, pos]) => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: pos } });
+      view.focus();
+    }, [source, at]);
+    const editWith = async (name, mark) => {
+      await tab.evaluate((keys) => { globalThis.lemma.settings.set('editor.keymap', keys); }, name);
+      if (mark) await tab.locator(mark).waitFor({ state: 'attached', timeout: STEP_TIMEOUT });
+      else await until(() => tab.locator('.cm-vimMode, .cm-emacsMode').count(), (count) => count === 0, 'the standard keys to be back');
+    };
+    const takeSuggestion = async () => {
+      await tab.keyboard.type('$\\al', { delay: 30 });
+      await until(
+        () => tab.evaluate(() => document.querySelector('.cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li[aria-selected] .cm-completionLabel')?.textContent ?? null),
+        (label) => label === '\\alpha', '\\alpha to be suggested',
+      );
+      await tab.waitForTimeout(150);        // a list that has just opened ignores the keyboard for a moment
+      await tab.keyboard.press('Enter');
+    };
+    const lines = 'one\ntwo words\nthree';
+
+    // Emacs. Ctrl+A is the beginning of the line and not all of the text, Ctrl+F goes forward and
+    // does not look for anything; a line is killed and yanked elsewhere, and Ctrl+/ takes that back.
+    await editWith('emacs', '.cm-emacsMode');
+    await write(lines, 7);
+    await tab.keyboard.press('Control+a');
+    assert.deepEqual([await cursor(), await selected()], [[2, 0], 0]);
+    await tab.keyboard.press('Control+e');
+    assert.deepEqual(await cursor(), [2, 9]);
+    await tab.keyboard.press('Control+b');
+    await tab.keyboard.press('Control+b');
+    assert.deepEqual(await cursor(), [2, 7]);
+    await tab.keyboard.press('Control+f');
+    assert.deepEqual(await cursor(), [2, 8]);
+    assert.equal(await tab.locator('.cm-search').count(), 0);
+    await tab.keyboard.press('Control+a');
+    await tab.keyboard.press('Control+k');
+    assert.equal(await text(), 'one\n\nthree');
+    await tab.keyboard.press('Control+n');
+    await tab.keyboard.press('Control+e');
+    await tab.keyboard.press('Control+y');
+    assert.equal(await text(), 'one\n\nthreetwo words');
+    await tab.keyboard.press('Control+/');
+    assert.equal(await text(), 'one\n\nthree');
+    // Two keys, one after the other: Ctrl+X and then H is all of the text.
+    await tab.keyboard.press('Control+x');
+    await tab.keyboard.press('h');
+    assert.deepEqual([await selected(), await text()], [10, 'one\n\nthree'], 'the h was a key and not a letter');
+    await tab.keyboard.press('Control+g');
+    await write('');
+    await takeSuggestion();
+    assert.equal(await text(), '$\\alpha$');
+
+    // Vim. Keys are commands, until text is to be put in.
+    await editWith('vim', '.cm-vimMode');
+    await write(lines, 7);
+    await tab.keyboard.press('Escape');
+    await tab.keyboard.type('gg');
+    assert.deepEqual(await cursor(), [1, 0]);
+    await tab.keyboard.type('dd');
+    assert.equal(await text(), 'two words\nthree');
+    await tab.keyboard.type('u');
+    assert.equal(await text(), lines);
+    await tab.keyboard.type('jA!');
+    await tab.keyboard.press('Escape');
+    assert.equal(await text(), 'one\ntwo words!\nthree');
+    await tab.keyboard.type(':');
+    await tab.locator('.cm-vim-panel input').first().waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Escape');
+    await write('');
+    await tab.keyboard.type('i');
+    await takeSuggestion();
+    await tab.keyboard.press('Escape');
+    assert.equal(await text(), '$\\alpha$');
+
+    // The keys every text field has are back when they are asked for.
+    await editWith('default');
+    await write(lines, 7);
+    await tab.keyboard.press('Control+a');
+    assert.equal(await selected(), lines.length);
+    await tab.keyboard.type('x');
+    assert.equal(await text(), 'x');
     await visitor.close();
   });
 

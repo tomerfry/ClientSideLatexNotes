@@ -635,6 +635,19 @@ keymaps loaded on demand) and KaTeX with its fonts. The versions are pinned in
 them, including `vendor/THIRD-PARTY-LICENSES.md`. Nothing is fetched from a
 CDN at run time except the Python runtime.
 
+A bundle is made from each package as it is published, with one kind of
+exception: where a published file would not work once it is bundled, the
+bundle is made from a corrected copy of that file. The corrections are listed
+in `tools/vendor.mjs` (`CORRECTIONS`) and repeated in `vendor/README.md`; each
+is written for one version of one package, and the build stops if that version
+or the text it corrects has changed. There is one: the Emacs keymap marks the
+two calls that fill its table of keys as free of side effects, so a bundler
+drops them and the keymap is left without a single key.
+
+`npm run vendor -- --workdir <dir> --no-install` builds from the packages that
+are installed in `<dir>` already, after checking that they are the pinned
+versions, and fetches nothing.
+
 ## Tests
 
 | Command | What it runs |
@@ -643,7 +656,7 @@ CDN at run time except the Python runtime.
 | `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

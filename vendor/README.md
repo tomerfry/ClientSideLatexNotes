@@ -36,3 +36,9 @@ from the versions pinned in `tools/vendor/package.json`.
 | w3c-keyname | 2.2.8 | MIT |
 
 Licence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+
+## Corrections
+
+A bundle is made from the package as it is published, but for these (see `CORRECTIONS` in `tools/vendor.mjs`):
+
+- **@replit/codemirror-emacs 6.1.0**, `dist/index.js`: the two calls that fill its table of keys and of commands are marked as free of side effects, so a bundler drops them and no Emacs key does anything. The marks are taken off, and nothing else is changed.
