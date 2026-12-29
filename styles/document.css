@@ -179,6 +179,15 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .tex-display > .katex-display > .katex { white-space: nowrap; }
 .item-body > .tex-display:first-child, .thm > .tex-display:first-child { margin-top: .3em; }
 
+/* A formula with what is written against it: the full stop after it, the bracket before it,
+   "-th", the word a tie holds it to. TeX ends a line at a space and nowhere else near a formula;
+   a browser would end one on either side of a formula, which is a box to it. Inside, the formula
+   still breaks where KaTeX lets it: preview/glue.js marks those places with <wbr>, and a <wbr>
+   is a place to break only where its own white-space lets a line wrap (the HTML standard's
+   stylesheet says the same of a wbr in a nobr). */
+.tex-word { white-space: nowrap; }
+.tex-word wbr { white-space: normal; }
+
 /* not typeset yet, or cannot be */
 .tex:not(.tex-done), .tex-failed {
   font: .84em/1.5 var(--font-mono); color: var(--ink-dim); white-space: pre-wrap; overflow-wrap: anywhere;

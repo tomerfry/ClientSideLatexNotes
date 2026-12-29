@@ -289,6 +289,102 @@ try {
     await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
   });
 
+  await step('what is written against a formula stays on its line, and a long formula still breaks', async () => {
+    const kept = await lemma((app) => app.editor.text);
+    await replaceText([
+      'Suppose $p_1, \\dots, p_k$ were all of them and let $N = p_1 p_2 \\cdots p_k + 1$. No $p_i$ divides $N$, yet ($a + b = c$) holds for the $n$-th term and for~$x = y + z$; see $f$:$g$.', '',
+      'Alone $q$ stands here, and \\mbox{$a = b + c$.} stays whole, as noted for $w$\\footnote{A note.}.', '',
+      '\\begin{enumerate}\\item[$k = 1$.] first \\item then $u = v$, and so on.\\end{enumerate}', '',
+    ].join('\n'));
+    await note.getByText('stays whole').waitFor({ timeout: STEP_TIMEOUT });
+    await settled();
+    const found = await page.evaluate(() => {
+      const doc = document.querySelector('.preview-host').shadowRoot.querySelector('.doc');
+      const para = doc.querySelector('p');
+      const tex = (node) => node.querySelector('annotation').textContent;
+      const parts = (formula) => [...formula.querySelectorAll('.katex-html > .katex-base')];
+      const formula = (node) => node.nodeType === 1 && node.matches('.tex');
+      const words = [...doc.querySelectorAll('.tex-word')].map((word) => [...word.childNodes].map((node) => (node.nodeType === 3 ? node.data : formula(node) ? `$${tex(node)}$` : `<${node.textContent}>`)).join(''));
+      // Every character written against a formula, and the part of the formula it is written against.
+      const pairs = [];
+      for (const word of para.querySelectorAll('.tex-word')) {
+        const nodes = [...word.childNodes];
+        nodes.forEach((node, index) => {
+          if (node.nodeType !== 3) return;
+          const before = nodes[index - 1];
+          const after = nodes[index + 1];
+          if (before && formula(before)) pairs.push({ text: node, at: 0, part: parts(before).pop(), follows: true });
+          if (after && formula(after)) pairs.push({ text: node, at: node.data.length - 1, part: parts(after)[0], follows: false });
+        });
+      }
+      const long = [...para.querySelectorAll('.tex')].find((formula) => parts(formula).length === 3);
+      let parted = 0;
+      let broken = 0;
+      for (let width = 150; width <= 900; width += 1) {
+        para.style.width = `${width}px`;
+        for (const { text, at, part, follows } of pairs) {
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          const mark = range.getBoundingClientRect();
+          const box = part.getBoundingClientRect();
+          if (follows ? mark.top > box.bottom - 4 : box.top > mark.bottom - 4) parted += 1;
+        }
+        const boxes = parts(long).map((part) => part.getBoundingClientRect());
+        if (boxes[2].top > boxes[0].bottom - 4) broken += 1;
+      }
+      para.style.width = '';
+      // The number of a footnote, written against a formula: it does not begin a line either.
+      const number = doc.querySelector('.fn-ref');
+      const noted = number.previousSibling;
+      let numberParted = 0;
+      for (let width = 150; width <= 900; width += 1) {
+        number.closest('p').style.width = `${width}px`;
+        if (number.getBoundingClientRect().top > parts(noted).pop().getBoundingClientRect().bottom - 4) numberParted += 1;
+      }
+      number.closest('p').style.width = '';
+      return {
+        words, pairs: pairs.length, parted, broken, numberParted,
+        marked: [...doc.querySelectorAll('.tex')].map((formula) => `${tex(formula)}: ${formula.querySelectorAll('wbr').length}`),
+        whole: [doc.querySelector('.nowrap'), doc.querySelector('.item-label')].map((kept) => kept.querySelectorAll('.tex-word, wbr').length),
+      };
+    });
+    assert.deepEqual(found.words, [
+      '$N = p_1 p_2 \\cdots p_k + 1$.', '$N$,', '($a + b = c$)', '$n$-th', 'for\u00a0$x = y + z$;', '$f$:$g$.', '$w$<1>.', '$u = v$,',
+    ]);
+    assert.equal(found.pairs, 10);
+    assert.equal(found.parted, 0, 'at no width does a line end between a formula and what is written against it');
+    assert.equal(found.numberParted, 0, 'nor between a formula and the number of its footnote');
+    assert.ok(found.broken > 50, `a formula kept with its full stop still breaks after a relation or an operator (${found.broken} widths)`);
+    // The places a formula may break are marked where it is kept with something, and only there:
+    // \mbox{...} and the label of an item are on one line already, and stay so.
+    assert.deepEqual(found.marked, [
+      'p_1, \\dots, p_k: 0', 'N = p_1 p_2 \\cdots p_k + 1: 2', 'p_i: 0', 'N: 0', 'a + b = c: 2', 'n: 0', 'x = y + z: 2', 'f: 0', 'g: 0',
+      'q: 0', 'a = b + c: 0', 'w: 0', 'k = 1: 0', 'u = v: 1',
+    ]);
+    assert.deepEqual(found.whole, [0, 0]);
+    assert.match(await status('problems'), /No problems/);
+    // A word beside a formula is still found from the page.
+    const word = await page.evaluate(() => {
+      const para = document.querySelector('.preview-host').shadowRoot.querySelector('.doc p');
+      const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.data.indexOf('divides');
+        if (at === -1 || node.parentElement.closest('.tex')) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 'divides'.length);
+        const box = range.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }
+      return null;
+    });
+    await page.mouse.dblclick(word.x, word.y);
+    await until(() => lemma((app) => app.editor.view.state.sliceDoc(app.editor.cursor - 8, app.editor.cursor + 8)), (text) => text.includes('divides'), 'the cursor to reach the word');
+    await replaceText(kept);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
+  });
+
   await step('a double click in the preview leads to the source', async () => {
     await note.locator('.sec', { hasText: 'Structure' }).dblclick();
     const line = await until(
@@ -3593,6 +3689,12 @@ try {
     await until(lessons.place, (place) => place === 'notes', 'the notes to be shown');
     assert.deepEqual([await lessons.hash(), await tab.locator('#open-lessons').getAttribute('aria-pressed'), await tab.locator('.workspace').isVisible()], [note, 'false', true]);
     assert.equal(await tab.evaluate(() => document.activeElement.closest('#pane-editor') !== null), true);
+    // In what a lesson asks, a formula keeps the comma after it, as in a note.
+    await lessons.open('inline-math');
+    assert.deepEqual(
+      await tab.locator('.task-goal .rich-word').first().evaluate((word) => [...word.childNodes].map((node) => (node.nodeType === 3 ? node.data : node.className))),
+      ['rich-math', ','],
+    );
     await visitor.close();
   });
 
