@@ -153,3 +153,76 @@ test('a brace typed just before the closing dollar gets its partner', () => {
   assert.equal(bracket('f|, g', '('), 'f(|), g');
   assert.equal(bracket('wrap |this', '{'), null);       // in front of text nothing is closed
 });
+
+test('a delimiter typed after \\left gets its \\right', () => {
+  assert.equal(type('$\\left|$', '('), '$\\left(| \\right)$');
+  assert.equal(type('$\\left|$', '['), '$\\left[| \\right]$');
+  assert.equal(type('$\\left|$', '|'), '$\\left|| \\right|$', 'a bar, then the cursor');
+  assert.equal(type('$\\left\\|$', '{'), '$\\left\\{| \\right\\}$');
+  assert.equal(type('\\[ \\left| \\]', '('), '\\[ \\left(| \\right) \\]');
+});
+
+test('...but only there, and only where there is room for it', () => {
+  assert.equal(handled('$\\left|x$', '('), false, 'text follows: the editor decides');
+  assert.equal(handled('$\\leftarrow|$', '('), false);
+  assert.equal(handled('$\\\\left|$', '('), false, 'a line break, then the word left');
+  assert.equal(handled('$left|$', '('), false);
+  assert.equal(handled('$\\left|$', ')'), false);
+});
+
+test('...and not at all when that is switched off', () => {
+  const off = (marked, text) => pairOnInput(at(marked), text, { leftRight: false });
+  assert.equal(off('$\\left|$', '('), null);
+  assert.equal(off('$\\left|$', '|'), null);
+  assert.equal(show(off('$\\left\\|$', '{').state), '$\\left\\{|\\}$', 'an escaped brace is still closed by one');
+  assert.equal(pairOnBackspace(at('$\\left(| \\right)$'), { leftRight: false }), null);
+});
+
+test('Backspace takes the \\right back with its delimiter', () => {
+  assert.equal(backspace('$\\left(| \\right)$'), '$\\left|$');
+  assert.equal(backspace('$\\left[| \\right]$'), '$\\left|$');
+  assert.equal(backspace('$\\left\\{| \\right\\}$'), '$\\left|$');
+  assert.equal(backspace('$\\left(| \\right]$'), null, 'not the one it was given');
+  assert.equal(backspace('$\\left(a| \\right)$'), null, 'no longer empty');
+  assert.equal(backspace('$\\\\left(| \\right)$'), null);
+});
+
+test('a \\right that is typed out takes the place of the one that was given', () => {
+  assert.equal(type('$\\left( x \\right| \\right)$', ')'), '$\\left( x \\right)|$');
+  assert.equal(type('$\\left( x\\right|\\right)$', ')'), '$\\left( x\\right)|$', 'with or without the space');
+  assert.equal(type('$\\left[ a, b \\right| \\right]$', ')'), '$\\left[ a, b \\right)|$', 'it may close with another delimiter');
+  assert.equal(type('$\\left\\{ x \\right| \\right\\}$', '\\'), '$\\left\\{ x \\right\\|$', 'a delimiter that is a command: at its backslash');
+  assert.equal(type('$\\left\\{ x \\right\\|$', '}'), '$\\left\\{ x \\right\\}|$', '...and the rest of it is typed as ever');
+  assert.equal(type('$f(x) = \\left\\{ a \\right| \\right\\}$', '.'), '$f(x) = \\left\\{ a \\right.|$', 'or none at all');
+  assert.equal(type('$\\left( x \\right| \\right)$', '>'), '$\\left( x \\right>|$');
+  assert.equal(type('\\[\n  \\left( a\n  \\right| \\right)\n\\]', ')'), '\\[\n  \\left( a\n  \\right)|\n\\]', 'the \\left stands on a line above');
+  // A bar is both the mark of the cursor above and a delimiter, so this one is built by hand.
+  const doc = '$\\left| x \\right \\right|$';
+  const state = EditorState.create({ doc, selection: EditorSelection.cursor(doc.indexOf(' \\right|')) });
+  assert.equal(pairOnInput(state, '|').state.doc.toString(), '$\\left| x \\right|$');
+});
+
+test('...but only where there is one \\right too many', () => {
+  assert.equal(
+    type('$\\left( \\left( x \\right| \\right) \\right)$', ')'), '$\\left( \\left( x \\right)| \\right)$',
+    'two were given, one is typed: one of the given goes',
+  );
+  assert.equal(
+    type('$\\left( \\left( x \\right| \\right)$', ')'), '$\\left( \\left( x \\right)| \\right)$',
+    'as many as there are \\left: the one that follows closes the outer pair',
+  );
+  assert.equal(handled('$\\left( x \\right|$', ')'), false, 'nothing was given');
+  assert.equal(handled('$a|$', '.'), false, 'a full stop is a full stop');
+  assert.equal(handled('$a|$', '\\'), false);
+  assert.equal(handled('$\\left( x \\right| \\right)$', 'a'), false, 'a letter goes on with the command: \\rightarrow');
+  assert.equal(handled('$\\left( x \\right| + \\right)$', ')'), false, 'what follows is not at the cursor');
+  assert.equal(handled('$\\left( x \\\\right| \\right)$', ')'), false, 'a line break, then the word right');
+  assert.equal(handled('$\\left( x \\rightarrow| \\right)$', ')'), false);
+  assert.equal(handled('$\\left( x \\right| \\right)$', '('), false, 'an opening one is another matter');
+  assert.equal(
+    type('$\\left( \\left( x$\n\n$\\left( y \\right| \\right)$', ')'), '$\\left( \\left( x$\n\n$\\left( y \\right)|$',
+    'what another paragraph lacks does not count',
+  );
+  assert.equal(handled('$x % \\left(\n \\left( y \\right| \\right)$', ')'), true, 'nor does a \\left in a comment');
+  assert.equal(pairOnInput(at('$\\left( x \\right| \\right)$'), ')', { leftRight: false }), null);
+});

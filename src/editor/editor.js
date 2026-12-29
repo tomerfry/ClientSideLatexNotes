@@ -2,6 +2,8 @@
  *
  * Every `editor.*` setting maps to one reconfigurable piece (a Compartment),
  * so changing a setting never rebuilds the editor or loses its history.
+ * OPTIONS are the pieces that follow one setting, COMBINED those that follow
+ * several.
  *
  * Results that come back from the engine describe an older version of the
  * text. snapshot() / mapPos() / mapBack() translate positions between that
@@ -33,9 +35,18 @@ const OPTIONS = {
   'editor.bracketMatching': (on) => (on ? bracketMatching() : []),
   'editor.selectionMatches': (on) => (on ? highlightSelectionMatches() : []),
   'editor.scrollPastEnd': (on) => (on ? scrollPastEnd() : []),
-  'editor.closeBrackets': (on) => (on ? [latexPairs, closeBrackets(), keymap.of(closeBracketsKeymap)] : []),
   'editor.spellcheck': (on) => EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false' }),
 };
+
+/* Pieces that follow several settings: { keys, build(get) }. */
+const COMBINED = [
+  {
+    keys: ['editor.closeBrackets', 'editor.pairLeftRight'],
+    build: (get) => (get('editor.closeBrackets')
+      ? [latexPairs({ leftRight: get('editor.pairLeftRight') }), closeBrackets(), keymap.of(closeBracketsKeymap)]
+      : []),
+  },
+];
 
 const CSS_VARIABLES = {
   'editor.fontSize': ['--editor-font-size', (value) => `${value}px`],
@@ -60,6 +71,8 @@ function diagnosticNode(diagnostic) {
 
 export function createEditor({ parent, text = '', settings, keys: extraKeys = [], onChange = () => {}, onCursor = () => {} }) {
   const compartments = Object.fromEntries(Object.keys(OPTIONS).map((key) => [key, new Compartment()]));
+  const combined = COMBINED.map((piece) => ({ ...piece, compartment: new Compartment() }));
+  const get = (key) => settings.get(key);
   const keys = new Compartment();
   const dark = new Compartment();
   let keymapExtension = [];
@@ -81,6 +94,7 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
     keys.of(keymapExtension),
     Prec.high(keymap.of(extraKeys)),
     ...Object.entries(OPTIONS).map(([key, build]) => compartments[key].of(build(settings.get(key)))),
+    ...combined.map((piece) => piece.compartment.of(piece.build(get))),
     highlightSpecialChars(),
     history(),
     drawSelection(),
@@ -127,8 +141,11 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
   if (settings.get('editor.keymap') !== 'default') applyKeymap(settings.get('editor.keymap'));
 
   const stopWatching = settings.watch('editor.', (value, key) => {
-    if (key in OPTIONS) view.dispatch({ effects: compartments[key].reconfigure(OPTIONS[key](value)) });
-    else if (key in CSS_VARIABLES) applyVariable(key);
+    const effects = combined.filter((piece) => piece.keys.includes(key))
+      .map((piece) => piece.compartment.reconfigure(piece.build(get)));
+    if (key in OPTIONS) effects.push(compartments[key].reconfigure(OPTIONS[key](value)));
+    if (effects.length) view.dispatch({ effects });
+    if (key in CSS_VARIABLES) applyVariable(key);
     else if (key === 'editor.keymap') applyKeymap(value);
   });
 

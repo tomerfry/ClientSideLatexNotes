@@ -78,6 +78,10 @@ export const SCHEMA = [
     options: [choice('default', 'Standard'), choice('vim', 'Vim'), choice('emacs', 'Emacs')],
     label: 'Key bindings', description: 'Editing keys. Vim and Emacs emulation are loaded when first chosen.', category: 'Editor', section: 'Typing',
   },
+  {
+    key: 'editor.pairLeftRight', type: 'boolean', default: true,
+    label: 'Pair \\left with \\right', description: 'Typing a delimiter after \\left also inserts its \\right: \\left( becomes \\left( \\right).', category: 'Editor', section: 'Typing',
+  },
 
   /* ── Preview ────────────────────────────────────────────── */
   {
