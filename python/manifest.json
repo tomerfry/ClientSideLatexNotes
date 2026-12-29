@@ -4,6 +4,7 @@
     "texnotes/__init__.py",
     "texnotes/api.py",
     "texnotes/compiler.py",
+    "texnotes/complete.py",
     "texnotes/knowledge.py",
     "texnotes/lexer.py",
     "texnotes/parser.py",
