@@ -114,7 +114,8 @@ export class Preview {
     });
 
     this.#notice = h('div', { class: 'preview-notice', hidden: true, role: 'status' });
-    this.#scroller = h('div', { class: 'preview-scroll', tabIndex: -1 }, host);
+    // In the tab order: without a mouse, the keyboard is the only way to scroll it.
+    this.#scroller = h('div', { class: 'preview-scroll', tabIndex: 0, role: 'region', 'aria-label': 'Typeset note' }, host);
     parent.replaceChildren(this.#scroller, this.#notice);
 
     this.#doc.addEventListener('pointerdown', (event) => {
