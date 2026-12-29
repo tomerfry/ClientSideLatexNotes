@@ -49,6 +49,14 @@ test('unclosed inline math ends with the paragraph', () => {
   assert.deepEqual(named('a $b c\n\nd e $f$', 'Math'), ['b', 'c', 'f']);
 });
 
+test('a line of nothing but spaces ends the paragraph too', () => {
+  assert.deepEqual(named('a $b c\n  \t \nd e $f$', 'Math'), ['b', 'c', 'f']);
+  assert.deepEqual(named('\\section{open\n   \nplain', 'Heading'), ['open']);
+  // ...but inside a verbatim environment it is just a line
+  assert.deepEqual(named('\\begin{verbatim}\n$a\n   \nb$\n\\end{verbatim}', 'Math'), []);
+  assert.deepEqual(named('\\begin{verbatim}\n$a\n   \nb$\n\\end{verbatim}', 'Verbatim'), ['$a', '   ', 'b$']);
+});
+
 test('math environments switch to math, their names are marked', () => {
   const doc = '\\begin{align*}\n  a &= b\n\\end{align*}\nafter';
   assert.deepEqual(named(doc, 'EnvKeyword'), ['\\begin', '\\end']);

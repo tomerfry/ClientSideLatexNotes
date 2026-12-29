@@ -96,6 +96,13 @@ function token(stream, state) {
     return comment ? 'texComment' : 'texVerbatim';
   }
 
+  if (stream.sol() && stream.string.trim() === '') {
+    // Nothing but spaces: a blank line to TeX, though not to the editor, which
+    // only calls blankLine for an empty one.
+    stream.skipToEnd();
+    blankLine(state);
+    return null;
+  }
   if (stream.eatSpace()) return null;
   const ch = stream.next();
 
