@@ -105,6 +105,49 @@ export const SCHEMA = [
     label: 'Shortcut table', description: 'What is typed, and what it becomes. ${1} and ${2} mark where the cursor goes first and after Tab. A trigger is 2 to 8 characters without spaces, braces, backslashes, $ or %; one that starts with a letter fires only as a word of its own.', category: 'Editor', section: 'Math shortcuts',
   },
 
+  /* ── Autocomplete ───────────────────────────────────────── */
+  {
+    key: 'completion.enabled', type: 'boolean', default: true,
+    label: 'Autocomplete', description: 'Suggest commands, environments, labels, citation keys and the note\u2019s own macros.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.whileTyping', type: 'boolean', default: true,
+    label: 'Suggest while typing', description: 'Open the list as soon as a command is started. When off, Ctrl+Space opens it.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.delay', type: 'number', default: 60, min: 0, max: 1000, step: 10, unit: 'ms', integer: true,
+    label: 'Delay', description: 'How long to wait after a keystroke before the list opens.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.maxItems', type: 'number', default: 60, min: 5, max: 300, step: 5, integer: true,
+    label: 'Suggestions shown', description: 'How many suggestions the list holds at once. The rest appear as you type more.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.selectFirst', type: 'boolean', default: true,
+    label: 'Preselect the first suggestion', description: 'When off, a suggestion has to be chosen with the arrow keys before it can be accepted.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.acceptKey', type: 'select', default: 'both',
+    options: [choice('both', 'Tab or Enter'), choice('tab', 'Tab only'), choice('enter', 'Enter only')],
+    label: 'Accept with', description: 'The key that takes the selected suggestion. Enter still breaks the line when the suggestion is what you typed already.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.snippets', type: 'boolean', default: true,
+    label: 'Insert arguments', description: 'Accepting \\frac inserts \\frac{numerator}{denominator} with the numerator selected, to be typed over; Tab moves to the next argument.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.previews', type: 'boolean', default: true,
+    label: 'Symbol previews', description: 'Show each symbol typeset next to its command.', category: 'Autocomplete', section: 'Help',
+  },
+  {
+    key: 'completion.docs', type: 'boolean', default: true,
+    label: 'Explanations', description: 'Show what the selected suggestion does in a panel beside the list.', category: 'Autocomplete', section: 'Help',
+  },
+  {
+    key: 'completion.hover', type: 'boolean', default: true,
+    label: 'Hover help', description: 'Explain the command, environment, label or citation under the pointer.', category: 'Autocomplete', section: 'Help',
+  },
+
   /* ── Preview ────────────────────────────────────────────── */
   {
     key: 'preview.delay', type: 'number', default: 120, min: 0, max: 3000, step: 10, unit: 'ms', integer: true,

@@ -4,7 +4,8 @@
  * opens it in the Chrome or Edge that is installed, and checks the things no
  * unit test can: the Python engine boots in a worker, the note is typeset,
  * typing updates the preview, problems are marked, the preview leads back to
- * the source, and a reload loses nothing.
+ * the source, suggestions open and are taken with the keyboard, and a reload
+ * loses nothing.
  *
  * The run is self-contained: the Python runtime comes from the `pyodide`
  * package installed next to this file instead of the CDN, and the test fails
@@ -162,7 +163,7 @@ try {
     assert.ok(await note.locator('.katex').count() >= 20, 'formulas are typeset');
     assert.equal(await note.locator('.tex:not(.tex-done)').count(), 0, 'no formula is left as source');
     assert.equal(await note.locator('.tex-failed').count(), 0);
-    assert.equal(await note.locator('.sec').count(), 4);
+    assert.equal(await note.locator('.sec').count(), 5);
     assert.match(await status('problems'), /No problems/);
     assert.match(await status('counts'), /\d+ words/);
     // KaTeX's fonts are served by the site and used: the note must not fall back to a system font
@@ -276,12 +277,271 @@ try {
     assert.equal(await lemma((app) => app.settings.get('layout.split')), 50);
   });
 
+  /* ── suggestions and the editor's reflexes ──────────────────────────── */
+
+  const suggestions = page.locator('.cm-tooltip-autocomplete');
+  const sourceText = () => lemma((app) => app.editor.text);
+  const selectedText = () => lemma((app) => {
+    const { from, to } = app.editor.view.state.selection.main;
+    return app.editor.view.state.sliceDoc(from, to);
+  });
+  /** Wait until `label` is the suggestion that Enter would take. */
+  const suggested = async (label) => {
+    await until(
+      () => page.evaluate(() => document.querySelector(
+        '.cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li[aria-selected] .cm-completionLabel',
+      )?.textContent ?? null),
+      (text) => text === label, `${label} to be suggested`,
+    );
+    await page.waitForTimeout(150);        // a list that has just opened ignores the keyboard for a moment
+  };
+  const startNote = async (text) => {
+    await replaceText(text);
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+End');
+  };
+  let kept = '';
+
+  await step('a command is suggested as it is typed, with its symbol and what it means', async () => {
+    kept = await sourceText();
+    await startNote('');
+    await page.keyboard.type('$\\al', { delay: 30 });
+    await suggested('\\alpha');
+    assert.equal(await suggestions.locator('li').first().locator('.cm-lemma-glyph .katex').count(), 1, 'its symbol is typeset beside it');
+    await until(
+      () => page.evaluate(() => document.querySelector('.cm-completionInfo')?.textContent ?? ''),
+      (text) => /Greek letter alpha/.test(text), 'the explanation of the suggestion',
+    );
+    await picture('suggestions');
+    await page.keyboard.press('Enter');
+    assert.equal(await sourceText(), '$\\alpha$');
+    await until(() => suggestions.count(), (count) => count === 0, 'the list to close');
+  });
+
+  await step('a command that takes arguments comes with places to fill in, and Tab moves between them', async () => {
+    await page.keyboard.type(' + \\fra', { delay: 30 });
+    await suggested('\\frac');
+    await page.keyboard.press('Tab');
+    assert.equal(await sourceText(), '$\\alpha + \\frac{numerator}{denominator}$');
+    assert.equal(await selectedText(), 'numerator');
+    await page.keyboard.type('a');
+    await page.keyboard.press('Tab');
+    assert.equal(await selectedText(), 'denominator');
+    await page.keyboard.type('b');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(' = c', { delay: 30 });
+    assert.equal(await sourceText(), '$\\alpha + \\frac{a}{b} = c$');
+  });
+
+  await step('in a formula -> becomes \\to, and Backspace takes that back', async () => {
+    await page.keyboard.type(' ->', { delay: 30 });
+    assert.equal(await sourceText(), '$\\alpha + \\frac{a}{b} = c \\to $');
+    await page.keyboard.press('Backspace');
+    assert.equal(await sourceText(), '$\\alpha + \\frac{a}{b} = c ->$');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and so a -> b', { delay: 30 });
+    assert.equal(await sourceText(), '$\\alpha + \\frac{a}{b} = c ->$ and so a -> b', 'in text it is left alone');
+  });
+
+  await step('an environment is offered by name and comes whole', async () => {
+    await page.keyboard.type('\n\n\\begin{ali', { delay: 30 });
+    await suggested('align');
+    await page.keyboard.press('Enter');
+    assert.match(await sourceText(), /\n\n\\begin\{align\}\n {2} &= \n\\end\{align\}$/);
+    await page.keyboard.type('x');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('y');
+    await page.keyboard.press('Tab');
+    assert.match(await sourceText(), /\n\n\\begin\{align\}\n {2}x &= y\n\\end\{align\}$/);
+    assert.equal(await lemma((app) => app.editor.cursor), (await sourceText()).length, 'the last Tab leaves the environment');
+    await until(() => note.locator('.katex-display').count(), (count) => count === 1, 'the new formula to be typeset');
+  });
+
+  await step('Enter after \\begin{...} closes the environment, and a list goes on by itself', async () => {
+    await page.keyboard.type('\n\n\\begin{proof}', { delay: 30 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Done.', { delay: 30 });
+    assert.match(await sourceText(), /\n\n\\begin\{proof\}\n {2}Done\.\n\\end\{proof\}$/);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n\n\\begin{itemize}', { delay: 30 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('one', { delay: 30 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('two', { delay: 30 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');                 // an empty item ends the list
+    await page.keyboard.type(' After.', { delay: 30 });
+    assert.match(await sourceText(), /\n\n\\begin\{itemize\}\n {2}\\item one\n {2}\\item two\n\\end\{itemize\} After\.$/);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the note to compile cleanly');
+  });
+
+  await step('a label is offered where it is referred to, with the formula it names', async () => {
+    await startNote('\\begin{equation}\\label{eq:sum}\n  1 + 1 = 2\n\\end{equation}\n\nSee ');
+    await settled();                                    // the numbers of labels come from the last compilation
+    await page.keyboard.type('\\ref', { delay: 30 });
+    await suggested('\\ref');
+    await page.keyboard.press('Enter');
+    assert.match(await sourceText(), /\nSee \\ref\{\}$/);
+    await suggested('eq:sum');                          // the list opens again, now with the labels
+    assert.match(await suggestions.locator('li').first().innerText(), /\(1\)/);
+    await until(() => page.evaluate(() => document.querySelector('.cm-completionInfo .katex') !== null), Boolean, 'the formula the label names');
+    await picture('labels');
+    await page.keyboard.press('Enter');
+    assert.match(await sourceText(), /\nSee \\ref\{eq:sum\}$/);
+    assert.equal(await lemma((app) => app.editor.cursor), (await sourceText()).length, 'the cursor has left the braces');
+  });
+
+  const cursorTo = (needle, offset = 0) => page.evaluate(([text, by]) => {
+    const { editor } = globalThis.lemma;
+    editor.view.dispatch({ selection: { anchor: editor.text.indexOf(text) + by } });
+    editor.view.focus();
+  }, [needle, offset]);
+  const closed = () => until(() => suggestions.count(), (count) => count === 0, 'the list to close');
+
+  await step('a template chosen inside a field of another keeps the places of both', async () => {
+    await startNote('');
+    await page.keyboard.type('$\\fra', { delay: 30 });
+    await suggested('\\frac');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('\\sqr', { delay: 30 });
+    await suggested('\\sqrt');
+    await page.keyboard.press('Tab');
+    assert.equal(await sourceText(), '$\\frac{\\sqrt{radicand}}{denominator}$');
+    assert.equal(await selectedText(), 'radicand');
+    await page.keyboard.type('2');
+    await page.keyboard.press('Tab');                   // out of the root, and still in the numerator
+    await page.keyboard.type('+1', { delay: 30 });
+    await page.keyboard.press('Tab');
+    assert.equal(await selectedText(), 'denominator', 'the fraction has not forgotten its second place');
+    await page.keyboard.type('\\alpha', { delay: 30 });
+    await suggested('\\alpha');                         // typed in full: Tab is not spent on the list
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('!');
+    assert.equal(await sourceText(), '$\\frac{\\sqrt{2}+1}{\\alpha}!$');
+  });
+
+  await step('Enter leaves what is typed in full as it is', async () => {
+    await startNote('');
+    await page.keyboard.type('\\indent', { delay: 30 });
+    await suggested('\\noindent');                      // the engine knows \indent but only suggests its look-alike
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('\\usepackage{amsmath', { delay: 30 });
+    await suggested('amsmath');
+    await page.keyboard.press('Enter');                 // a name that is complete: out of the braces
+    await page.keyboard.type(' % ok', { delay: 30 });
+    assert.equal(await sourceText(), '\\indent\n\\usepackage{amsmath} % ok');
+
+    await startNote('\\begin{itemize}\n  \n\\end{itemize}');
+    await cursorTo('\n\\end', 0);
+    await page.keyboard.type('\\item', { delay: 30 });
+    await suggested('\\item');
+    await page.keyboard.press('Enter');                 // a line break, and the item that was typed stays
+    await closed();
+    assert.match(await sourceText(), /^\\begin\{itemize\}\n {2}\\item\n *\n\\end\{itemize\}$/);
+
+    await page.evaluate(() => globalThis.lemma.settings.set('completion.snippets', false));
+    await startNote('See ');
+    await page.keyboard.type('\\re', { delay: 30 });
+    await suggested('\\ref');
+    await page.keyboard.press('Enter');
+    assert.equal(await sourceText(), 'See \\ref');
+    await page.waitForTimeout(700);
+    assert.equal(await suggestions.count(), 0, 'without its braces there is no list to open again');
+    await page.evaluate(() => globalThis.lemma.settings.reset('completion.snippets'));
+  });
+
+  await step('a name chosen in front of words leaves the words alone', async () => {
+    await startNote('\\begin{equation}\\label{eq:sum}\n  1 + 1 = 2\n\\end{equation}\n\nSee the sum.');
+    await settled();
+    await cursorTo('the sum');
+    await page.keyboard.type('\\ref{', { delay: 30 });
+    await suggested('eq:sum');
+    await page.keyboard.press('Enter');
+    assert.match(await sourceText(), /\nSee \\ref\{eq:sumthe sum\.$/, 'nothing closes that brace yet: what follows is not a name');
+    await page.keyboard.type('} ');
+    assert.match(await sourceText(), /\nSee \\ref\{eq:sum\} the sum\.$/);
+  });
+
+  await step('lists: the item Enter started goes on the next Enter, and what a line leaves open is not an item', async () => {
+    await startNote('\\begin{description}\n  \\item[A] first\n\\end{description}');
+    await cursorTo('first', 5);
+    await page.keyboard.press('Enter');
+    assert.match(await sourceText(), /\n {2}\\item\[A\] first\n {2}\\item\[\] \n\\end/);
+    await page.keyboard.press('Enter');                 // the item it started is taken away whole, and the list is left
+    await page.keyboard.type(' After.', { delay: 30 });
+    assert.equal(await sourceText(), '\\begin{description}\n  \\item[A] first\n\\end{description} After.');
+
+    await startNote('\\begin{itemize}\n  \\item one \\end{itemize}');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('After.', { delay: 30 });
+    assert.match(await sourceText(), /\\item one \\end\{itemize\}\n *After\.$/, 'the list ended on that line');
+  });
+
+  await step('an \\end or a \\right that is typed out is taken as typed', async () => {
+    await startNote('\\begin{align}\n  \\begin{aligned}\n    x\n');
+    await page.keyboard.type('\\end{aligned}', { delay: 30 });
+    await page.keyboard.press('Escape');
+    assert.match(await sourceText(), /^\\begin\{align\}\n {2}\\begin\{aligned\}\n {4}x\n *\\end\{aligned\}$/, 'on its way it read \\end{align}');
+
+    await startNote('');
+    await page.keyboard.type('$\\left( x \\right) + |y|->0', { delay: 30 });
+    await page.keyboard.press('Escape');
+    assert.equal(await sourceText(), '$\\left( x \\right) + |y|\\to 0$', 'one \\right, and the bar is left to |y|');
+  });
+
+  await step('choosing another name renames an environment that is closed, whatever is open elsewhere', async () => {
+    await startNote('\\begin{align}\n  x\n\\end{align}\n\n\\begin{align}\n  y');
+    await cursorTo('\\begin{align}', 12);
+    await page.keyboard.press('Control+Space');
+    await suggested('align');
+    await suggestions.locator('li').filter({ has: page.locator('.cm-completionLabel', { hasText: /^align\*$/ }) }).click();
+    assert.equal(await sourceText(), '\\begin{align*}\n  x\n\\end{align*}\n\n\\begin{align}\n  y');
+  });
+
+  await step('the pointer on a command says what it is', async () => {
+    await replaceText('Euler: $e^{i\\pi} + 1 = 0$.\n');
+    await settled();
+    const spot = await lemma((app) => {
+      const box = app.editor.view.coordsAtPos(app.editor.text.indexOf('\\pi') + 2);
+      return { x: box.left, y: (box.top + box.bottom) / 2 };
+    });
+    await page.mouse.move(spot.x + 60, spot.y + 60);
+    await page.mouse.move(spot.x, spot.y, { steps: 5 });
+    const help = page.locator('.cm-tooltip-hover .cm-lemma-info');
+    await help.waitFor({ timeout: STEP_TIMEOUT });
+    assert.match(await help.innerText(), /\\pi/);
+    assert.equal(await help.locator('.cm-lemma-info-formula .katex').count(), 1, 'with the symbol typeset');
+    await picture('hover');
+    await page.mouse.move(5, 5);
+    await until(() => page.locator('.cm-tooltip-hover').count(), (count) => count === 0, 'the explanation to go away');
+  });
+
+  await step('suggestions and reflexes can be switched off', async () => {
+    const off = ['completion.enabled', 'editor.mathShortcuts', 'editor.autoCloseEnvironments'];
+    await page.evaluate((keys) => { for (const key of keys) globalThis.lemma.settings.set(key, false); }, off);
+    await startNote('');
+    await page.keyboard.type('$\\al', { delay: 30 });
+    await page.waitForTimeout(600);
+    assert.equal(await suggestions.count(), 0, 'no list opens');
+    await page.keyboard.type('pha ->', { delay: 30 });
+    await page.keyboard.press('End');
+    await page.keyboard.type('\n\\begin{proof}\n', { delay: 30 });
+    assert.match(await sourceText(), /^\$\\alpha ->\$\n\\begin\{proof\}\n *$/);
+    await page.evaluate((keys) => { for (const key of keys) globalThis.lemma.settings.reset(key); }, off);
+    await page.keyboard.type('\\be', { delay: 30 });
+    await suggested('\\begin');                         // ...and on again
+    await page.keyboard.press('Escape');
+    await replaceText(kept);
+    await settled();
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the note to be as it was');
+  });
+
   await step('a setting changes the note at once', async () => {
-    assert.equal(await note.locator('.sec-num').count(), 4);
+    assert.equal(await note.locator('.sec-num').count(), 5);
     await lemma((app) => app.settings.set('document.numberSections', false));
     await until(() => note.locator('.sec-num').count(), (count) => count === 0, 'the section numbers to go');
     await lemma((app) => app.settings.reset('document.numberSections'));
-    await until(() => note.locator('.sec-num').count(), (count) => count === 4, 'the section numbers to return');
+    await until(() => note.locator('.sec-num').count(), (count) => count === 5, 'the section numbers to return');
   });
 
   await step('a reload brings back what was typed', async () => {

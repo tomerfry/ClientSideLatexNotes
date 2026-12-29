@@ -97,6 +97,74 @@ const theme = EditorView.theme({
   },
   '.cm-tooltip-lint': { padding: '0' },
 
+  /* Suggestions: a typeset symbol, the command, what it takes. */
+  '.cm-tooltip.cm-tooltip-autocomplete': {
+    overflow: 'visible',            // the explanation hangs beside the list
+    '& > ul': {
+      fontFamily: 'var(--font-mono)', fontSize: '12.5px',
+      minWidth: '17em', maxWidth: 'min(30em, 92vw)',
+      maxHeight: 'min(calc(10.5 * 1.95em + 3px), 46vh)',      // ten rows and half of the next: there is more
+      borderRadius: 'var(--radius-s)', padding: '3px 0', scrollbarWidth: 'thin',
+    },
+    '& > ul > li': {
+      display: 'flex', alignItems: 'center', gap: '8px',
+      padding: '0 12px 0 4px', lineHeight: '1.95', borderLeft: '2px solid transparent',
+    },
+  },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': {
+    backgroundColor: tint('--accent', 20), color: 'var(--text)', borderLeftColor: 'var(--accent)',
+  },
+  '.cm-tooltip-autocomplete-disabled ul li[aria-selected]': { backgroundColor: tint('--text', 10) },
+  '.cm-completionLabel': { flex: 'none' },
+  '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent)', fontWeight: '700' },
+  '.cm-completionDetail': {
+    flex: '1 1 0', minWidth: '0', marginLeft: '0', overflow: 'hidden', textOverflow: 'ellipsis',
+    fontStyle: 'normal', color: 'var(--text-faint)',
+  },
+  '.cm-lemma-glyph': {
+    flex: 'none', width: '40px', height: '24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    fontFamily: 'var(--font-doc)', fontSize: '13px', lineHeight: '1', color: 'var(--syn-math)', overflow: 'hidden',
+  },
+  '.cm-lemma-formula': { display: 'inline-block', whiteSpace: 'nowrap', transformOrigin: 'center' },
+  '.cm-lemma-glyph-text': { color: 'var(--text-faint)', fontSize: '14px' },
+  '.cm-lemma-kind-section .cm-lemma-glyph-text': { color: 'var(--syn-heading)' },
+  '.cm-lemma-kind-macro .cm-lemma-glyph-text, .cm-lemma-kind-define .cm-lemma-glyph-text': { color: 'var(--accent)' },
+  '.cm-lemma-kind-label .cm-lemma-glyph-text, .cm-lemma-kind-cite .cm-lemma-glyph-text, .cm-lemma-kind-reference .cm-lemma-glyph-text': {
+    color: 'var(--accent-2)',
+  },
+  '.cm-lemma-kind-environment .cm-lemma-glyph-text, .cm-lemma-kind-display .cm-lemma-glyph-text, .cm-lemma-kind-theorem .cm-lemma-glyph-text, .cm-lemma-kind-matrix .cm-lemma-glyph-text, .cm-lemma-kind-list .cm-lemma-glyph-text': {
+    color: 'var(--syn-env)',
+  },
+  '.cm-lemma-kind-unsupported .cm-completionLabel': { color: 'var(--text-dim)' },
+  '.cm-lemma-kind-unsupported .cm-lemma-glyph-text': { color: 'var(--warn)' },
+  '.cm-lemma-swatch': {
+    width: '1.15em', height: '1.15em', borderRadius: '3px', border: '1px solid var(--line-strong)', boxSizing: 'border-box',
+  },
+
+  /* The explanation of a suggestion, and of what the pointer is on. */
+  '.cm-tooltip.cm-completionInfo': { padding: '0', maxWidth: 'min(26em, 80vw)', whiteSpace: 'normal' },
+  '.cm-completionInfo.cm-completionInfo-right': { marginLeft: '4px' },
+  '.cm-completionInfo.cm-completionInfo-left': { marginRight: '4px' },
+  '.cm-tooltip-hover': { maxWidth: 'min(28em, 90vw)' },
+  '.cm-lemma-info': { display: 'grid', gap: '6px', padding: '10px 12px', lineHeight: '1.45' },
+  '.cm-lemma-info-formula': {
+    padding: '9px 8px', textAlign: 'center', fontSize: '16px', color: 'var(--text)',
+    backgroundColor: 'var(--bg-inset)', borderRadius: 'var(--radius-s)', overflow: 'auto hidden',
+  },
+  '.cm-lemma-info-formula .katex-display': { margin: '0' },
+  '.cm-lemma-info-color': { height: '26px', borderRadius: 'var(--radius-s)', border: '1px solid var(--line-strong)' },
+  '.cm-lemma-info-title': { fontFamily: 'var(--font-mono)', fontWeight: '700', overflowWrap: 'anywhere' },
+  '.cm-lemma-info-quote': {
+    paddingLeft: '8px', borderLeft: '2px solid var(--line-strong)', color: 'var(--text-dim)', fontFamily: 'var(--font-doc)',
+    fontStyle: 'italic', overflowWrap: 'anywhere',
+  },
+  '.cm-lemma-info-code': {
+    display: 'block', padding: '5px 7px', fontFamily: 'var(--font-mono)', fontSize: '12px', whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere', color: 'var(--syn-math)', backgroundColor: 'var(--bg-inset)', borderRadius: 'var(--radius-s)',
+  },
+  '.cm-lemma-info-doc': { color: 'var(--text-dim)' },
+  '.cm-lemma-info-meta': { color: 'var(--text-faint)', fontSize: '11px', letterSpacing: '.02em' },
+
   /* The arguments of a command that was just inserted, to be filled in. */
   '.cm-snippetField': {
     backgroundColor: tint('--accent-2', 16), borderRadius: '2px', outline: `1px solid ${tint('--accent-2', 38)}`,

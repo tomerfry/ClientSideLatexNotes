@@ -85,7 +85,13 @@ function diagnosticNode(diagnostic) {
   );
 }
 
-export function createEditor({ parent, text = '', settings, keys: extraKeys = [], onChange = () => {}, onCursor = () => {} }) {
+/**
+ * `completion`: what createCompletion() returns (completion.js), or null for
+ * an editor without suggestions.
+ */
+export function createEditor({
+  parent, text = '', settings, keys: extraKeys = [], completion = null, onChange = () => {}, onCursor = () => {},
+}) {
   const compartments = Object.fromEntries(Object.keys(OPTIONS).map((key) => [key, new Compartment()]));
   const combined = COMBINED.map((piece) => ({ ...piece, compartment: new Compartment() }));
   const get = (key) => settings.get(key);
@@ -111,6 +117,7 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
     Prec.high(keymap.of(extraKeys)),
     ...Object.entries(OPTIONS).map(([key, build]) => compartments[key].of(build(settings.get(key)))),
     ...combined.map((piece) => piece.compartment.of(piece.build(get))),
+    completion ? completion.extension() : [],
     templates(),
     highlightSpecialChars(),
     history(),
@@ -165,6 +172,7 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
     if (key in CSS_VARIABLES) applyVariable(key);
     else if (key === 'editor.keymap') applyKeymap(value);
   });
+  const stopCompletion = completion ? completion.attach(view) : () => {};
 
   const clamp = (pos) => Math.max(0, Math.min(view.state.doc.length, pos));
 
@@ -248,6 +256,7 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
 
     destroy() {
       stopWatching();
+      stopCompletion();
       view.destroy();
     },
   };
