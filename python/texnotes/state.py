@@ -125,6 +125,7 @@ SECTION_LEVELS = {
 }
 
 _ARG_RE = re.compile(r"#(#|[1-9])")
+_DELIMSIZE_RE = re.compile(r"\\delimsize(?![a-zA-Z@])")
 _SPACES_RE = re.compile(r"\s+")
 
 
@@ -377,6 +378,37 @@ class State:
             params = "".join(f"#{i}" for i in range(1, nargs))
             shifted = substitute_args(body, [default] + [f"#{i}" for i in range(1, nargs)])
             self.math_defs[name] = f"\\def\\{name}{params}{{{shifted}}}"
+
+    def define_paired(self, name: str, left: str, right: str, nargs: int = 1, body: str = "#1") -> None:
+        """A paired delimiter of mathtools: ``\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert}``.
+
+        ``\\abs{x}`` puts ``x`` between the two, ``\\abs*{x}`` sizes them to
+        fit, and ``\\abs[\\big]{x}`` says how large they are. Declared with
+        ``\\DeclarePairedDelimiterX`` it takes ``nargs`` arguments, ``body`` is
+        what stands between the delimiters, and ``\\delimsize`` in it is their
+        size (for a bar in the middle).
+        """
+        plain = _DELIMSIZE_RE.sub("", body)
+        self.macros[name] = Macro(nargs, None, f"{left} {plain} {right}")
+        self.optional_macros.pop(name, None)
+        if not (left.strip() and right.strip() and all(braces_balanced(part) for part in (left, right, body))):
+            self.math_defs.pop(name, None)
+            return
+        params = "".join(f"#{i}" for i in range(1, nargs + 1))
+        fitted = _DELIMSIZE_RE.sub(lambda _: "\\middle", body)
+        defs = [
+            f"\\def\\{name}@star{params}{{\\left{left} {fitted}\\right{right}}}",
+            f"\\def\\{name}@plain{params}{{\\mathopen{{{left}}}{plain}\\mathclose{{{right}}}}}",
+        ]
+        unstarred = f"\\{name}@plain"
+        if nargs < 9:
+            # The size is one more parameter, in front of the others.
+            shifted = substitute_args(body.replace("##", "####"), [f"#{i}" for i in range(2, nargs + 2)])
+            sized = _DELIMSIZE_RE.sub("#1", shifted)
+            later = "".join(f"#{i}" for i in range(2, nargs + 2))
+            defs.append(f"\\def\\{name}@size[#1]{later}{{\\mathopen{{#1{left}}}{sized}\\mathclose{{#1{right}}}}}")
+            unstarred = f"\\@ifnextchar[{{\\{name}@size}}{{\\{name}@plain}}"
+        self.math_defs[name] = f"\\def\\{name}{{\\@ifstar{{\\{name}@star}}{{{unstarred}}}}}" + "".join(defs)
 
     def define_operator(self, name: str, text: str, star: bool) -> None:
         body = f"\\operatorname{'*' if star else ''}{{{text}}}"

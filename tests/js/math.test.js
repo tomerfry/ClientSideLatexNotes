@@ -307,6 +307,30 @@ test('KaTeX accepts the display environments as the engine rewrites them', { ski
   assert.ok(count >= Object.keys(environments).length + inner.length);
 });
 
+test('KaTeX takes the paired delimiters of mathtools in all the ways they are called', { skip: engineMissing }, () => {
+  const source = [
+    '\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert} \\DeclarePairedDelimiter{\\set}{\\{}{\\}} \\DeclarePairedDelimiter\\paren{(}{)}',
+    '\\DeclarePairedDelimiterX{\\inner}[2]{\\langle}{\\rangle}{#1 \\delimsize\\vert #2}',
+    '$\\abs{x} + \\abs*{\\frac{1}{2}} + \\abs[\\Big]{y} + \\abs{\\abs{z}}$',
+    '$\\set{1, 2} \\set*{\\frac12} \\set[\\big]{3} \\paren*{\\sum_i a_i} \\paren[\\bigg]{b}$',
+    '\\[ \\inner{a}{b} = \\inner*{\\frac{a}{2}}{b} = \\inner[\\big]{a}{b} \\]',
+  ].join('\n\n');
+  const result = compileSource(source);
+  assert.deepEqual(result.diagnostics, []);
+  const { definitionErrors, problems, count } = typesetAll(result);
+  assert.deepEqual(definitionErrors, []);
+  assert.deepEqual(problems, []);
+  assert.equal(count, 3);
+
+  const math = new MathRenderer();
+  math.setDefinitions(result.mathDefs);
+  const classes = (tex) => math.render(tex, false).html;
+  assert.match(classes('\\abs*{\\frac{1}{2}}'), /delimsizing|delimcenter/, 'the starred one is sized to fit');
+  assert.doesNotMatch(classes('\\abs{x}'), /delimsizing|delimcenter/);
+  assert.match(classes('\\abs[\\Big]{x}'), /delimsizing/);
+  assert.match(classes('\\inner*{\\frac{a}{2}}{b}'), /delimsizing|delimcenter/);
+});
+
 test('equation numbers survive the options that move them around', { skip: engineMissing }, () => {
   const source = '\\section{A}\n\\begin{equation}a\\end{equation}\n\\begin{align} b &= c \\\\ d &= e \\end{align}\n\\section{B}\n\\begin{equation}f\\end{equation}';
   for (const options of [{}, { equationsWithin: 'section' }, { numberEquations: false }, { numberSections: false, equationsWithin: 'section' }]) {
