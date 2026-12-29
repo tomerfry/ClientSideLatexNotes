@@ -13,5 +13,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# build output
+# build and test output
 _site/
+e2e-shots/

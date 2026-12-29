@@ -2,10 +2,13 @@
 /* Static checks that need no dependencies:
  *
  *   1. every first-party JavaScript file parses (node --check);
- *   2. every relative import / fetch target named in an import statement
- *      exists on disk (a typo there only fails in the browser otherwise);
+ *   2. every relative path named in an import statement, or resolved with
+ *      new URL('...', import.meta.url), exists on disk (a typo there only
+ *      fails in the browser otherwise);
  *   3. python/manifest.json lists exactly the engine's .py files, because the
- *      worker downloads the engine file by file from that list.
+ *      worker downloads the engine file by file from that list;
+ *   4. the Pyodide the app downloads is the Pyodide the tests run the engine
+ *      on, and every stylesheet the page or the preview links exists.
  *
  * Run with `npm run check`.
  */
@@ -16,7 +19,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const JS_DIRS = ['src', 'tests/js', 'tools'];
+const JS_DIRS = ['src', 'tests/js', 'tests/e2e', 'tools'];
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git']);
 
 const rel = (p) => relative(ROOT, p).split(sep).join('/');
@@ -41,11 +44,11 @@ for (const file of jsFiles) {
 }
 
 /* 2. relative imports resolve */
-const IMPORT_RE = /(?:^|[\s;])(?:import|export)\s+(?:[^'"()]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
+const IMPORT_RE = /(?:^|[\s;])(?:import|export)\s+(?:[^'"()]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
 for (const file of jsFiles) {
   const text = readFileSync(file, 'utf8');
   for (const m of text.matchAll(IMPORT_RE)) {
-    const spec = m[1] || m[2];
+    const spec = m[1] || m[2] || m[3];
     const target = resolve(dirname(file), spec);
     if (!existsSync(target)) problems.push(`import: ${rel(file)} -> ${spec} (missing ${rel(target)})`);
   }
@@ -63,6 +66,18 @@ if (existsSync(manifestPath)) {
   );
   for (const f of actual) if (!listed.has(f)) problems.push(`manifest: python/${f} is not listed in python/manifest.json`);
   for (const f of listed) if (!actual.has(f)) problems.push(`manifest: python/manifest.json lists missing file ${f}`);
+}
+
+/* 4. one Pyodide version everywhere; linked files exist */
+const client = readFileSync(join(ROOT, 'src', 'engine', 'client.js'), 'utf8');
+const downloaded = /DEFAULT_PYODIDE_URL = '[^']*\/v(\d[\w.]*)\/full\/'/.exec(client)?.[1];
+const tested = JSON.parse(readFileSync(join(ROOT, 'tests', 'e2e', 'package.json'), 'utf8')).dependencies.pyodide;
+if (!downloaded) problems.push('pyodide: cannot read the version from DEFAULT_PYODIDE_URL in src/engine/client.js');
+else if (downloaded !== tested) problems.push(`pyodide: the app downloads ${downloaded} but tests/e2e/package.json has ${tested}`);
+
+const index = readFileSync(join(ROOT, 'index.html'), 'utf8');
+for (const m of index.matchAll(/(?:href|src)="([^"#:]+)"/g)) {
+  if (!existsSync(join(ROOT, m[1]))) problems.push(`index.html: ${m[1]} does not exist`);
 }
 
 if (problems.length) {
