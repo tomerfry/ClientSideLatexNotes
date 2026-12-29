@@ -47,8 +47,14 @@ or freed across the boundary.
 * **The newest version wins.** Calls can carry a `key`; a queued call with the
   same key as a newer one resolves to the `SUPERSEDED` symbol instead of
   running. Holding a key down queues one compilation, not thirty.
-* **Nothing runs before boot**, and a failed boot rejects everything queued,
-  so no caller waits for ever. `start()` can be called again to retry or to
+* **Nothing runs before boot**, and a failed boot rejects everything queued.
+* **No call is waited for for ever.** A running call cannot be interrupted
+  (Python has the worker's only thread), so one that takes longer than the
+  `engine.timeout` setting (30 s by default, 0 to switch it off) is given up
+  on by ending the worker. It and everything queued behind it are rejected,
+  the status becomes `error`, and the app offers to restart the engine.
+  Starting the engine is exempt: how long the download takes is up to the
+  connection. `start()` can be called again at any time, to retry or to
   restart with another runtime URL.
 
 The first visit downloads about 6 MB of Python runtime; later visits start

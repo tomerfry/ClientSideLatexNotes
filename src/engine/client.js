@@ -8,6 +8,11 @@
  *   - a call with a `key` replaces a queued call with the same key: when the
  *     note changes three times while one compilation runs, only the last
  *     version is compiled. The replaced call resolves to SUPERSEDED.
+ *
+ * A call that is running cannot be interrupted: Python has the worker's only
+ * thread. One that takes longer than `timeout` is therefore given up on by
+ * ending the worker, which fails it and everything queued behind it and
+ * leaves the client in the error state; start() brings the engine back.
  */
 
 import { Emitter } from '../core/events.js';
@@ -27,13 +32,22 @@ export class EngineClient {
   #config;
   #createWorker;
   #booted = false;
+  #watchdog = null;
 
   /** state: 'idle' | 'loading' | 'ready' | 'error' */
   status = { state: 'idle', message: 'engine not started', info: null };
 
-  constructor({ pyodideUrl = DEFAULT_PYODIDE_URL, engineUrl, cacheKey = '', createWorker = defaultWorker } = {}) {
+  /**
+   * How long one call may run, in milliseconds; 0 for as long as it takes.
+   * Starting the engine is not a call: how long the download of the runtime
+   * takes is the connection's business.
+   */
+  timeout = 0;
+
+  constructor({ pyodideUrl = DEFAULT_PYODIDE_URL, engineUrl, cacheKey = '', timeout = 0, createWorker = defaultWorker } = {}) {
     this.#config = { pyodideUrl, engineUrl: String(engineUrl), cacheKey };
     this.#createWorker = createWorker;
+    this.timeout = timeout;
   }
 
   /** Listen to status changes; the listener is called with the current status at once. */
@@ -87,6 +101,7 @@ export class EngineClient {
 
   /** Terminate the worker; queued and running calls are rejected. */
   stop(reason = 'the engine was stopped') {
+    clearTimeout(this.#watchdog);
     if (this.#worker) {
       this.#worker.onmessage = null;
       this.#worker.onerror = null;
@@ -128,8 +143,17 @@ export class EngineClient {
     // Nothing but the boot call may run before the engine is up.
     if (!this.#booted && this.#queue[0].method !== 'boot') return;
     const job = this.#queue.shift();
+    const worker = this.#worker;
     this.#running = job;
-    this.#worker.postMessage({ id: job.id, method: job.method, params: job.params });
+    worker.postMessage({ id: job.id, method: job.method, params: job.params });
+    if (job.method === 'call' && this.timeout > 0) {
+      const limit = this.timeout;
+      this.#watchdog = setTimeout(() => {
+        if (this.#running !== job) return;
+        const seconds = limit >= 1000 ? `${Math.round(limit / 1000)} s` : `${limit} ms`;
+        this.#fail(worker, `The engine was still busy with one request after ${seconds}, so it was stopped.`);
+      }, limit);
+    }
   }
 
   #receive(worker, message) {
@@ -140,6 +164,7 @@ export class EngineClient {
     }
     const job = this.#running;
     if (!job || job.id !== message.id) return;
+    clearTimeout(this.#watchdog);
     this.#running = null;
     if (message.ok) {
       if (job.method === 'boot') this.#booted = true;

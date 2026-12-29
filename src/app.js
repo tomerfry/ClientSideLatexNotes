@@ -93,6 +93,10 @@ export async function startApp(root) {
     pyodideUrl: settings.get('engine.pyodideUrl'),
     engineUrl: new URL('../python/', import.meta.url),
     cacheKey: build.commit === 'dev' ? '' : build.commit,
+    timeout: settings.get('engine.timeout') * 1000,
+  });
+  settings.watch('engine.timeout', (seconds) => {
+    engine.timeout = seconds * 1000;
   });
 
   let shown = null;          // { result, snapshot, math } for what the preview shows

@@ -205,4 +205,9 @@ export const SCHEMA = [
     label: 'Python runtime URL', description: 'Where Pyodide is downloaded from. Change it to use a mirror or a copy you host; takes effect when the engine restarts.',
     category: 'Engine', section: 'Runtime',
   },
+  {
+    key: 'engine.timeout', type: 'number', default: 30, min: 0, max: 600, step: 5, unit: 's', integer: true,
+    label: 'Give up after', description: 'How long the engine may work on one request before it is stopped, so that a note it cannot finish does not keep it busy for ever. 0 waits for as long as it takes.',
+    category: 'Engine', section: 'Runtime',
+  },
 ];

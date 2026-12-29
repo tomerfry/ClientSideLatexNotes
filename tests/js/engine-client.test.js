@@ -217,6 +217,65 @@ test('messages from a replaced worker are ignored', async () => {
   assert.equal(client.ready, true);
 });
 
+test('a call that does not come back is given up on, with the engine', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, workers } = await booted();
+  client.timeout = 5000;
+  const states = [];
+  client.onStatus((status) => states.push(status.state));
+  const stuck = client.call('compile_note', ['x', '{}']);
+  const queued = client.call('compile_note', ['y', '{}']);
+  t.mock.timers.tick(4999);
+  assert.equal(workers[0].terminated, false);
+  t.mock.timers.tick(1);
+  assert.equal(workers[0].terminated, true);
+  await assert.rejects(stuck, /still busy with one request after 5 s/);
+  await assert.rejects(queued, /still busy/);
+  assert.equal(client.status.state, 'error');
+  assert.match(client.status.message, /after 5 s, so it was stopped/);
+  assert.deepEqual(states, ['ready', 'idle', 'error']);
+  await assert.rejects(client.call('compile_note', ['z', '{}']), /not running/);
+
+  // start() brings it back, and the limit applies to the new worker as well
+  const starting = client.start();
+  workers[1].reply({ engine: '0.1.0' });
+  await starting;
+  const again = client.call('compile_note', ['x', '{}']);
+  t.mock.timers.tick(5000);
+  await assert.rejects(again, /still busy/);
+  assert.equal(workers[1].terminated, true);
+});
+
+test('the limit is per call, counts running time only, and leaves the boot alone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, workers } = setup();
+  client.timeout = 1000;
+  const starting = client.start();
+  const early = client.call('compile_note', ['x', '{}']);   // waits for the boot
+  t.mock.timers.tick(60000);                                // a slow download is not a stuck call
+  assert.equal(workers[0].terminated, false);
+  workers[0].reply({ engine: '0.1.0' });
+  await starting;
+
+  const second = client.call('compile_note', ['y', '{}']);
+  t.mock.timers.tick(900);
+  workers[0].reply('one');                                  // in time: the clock starts again for the next
+  assert.equal(await early, 'one');
+  t.mock.timers.tick(900);
+  assert.equal(workers[0].terminated, false);
+  workers[0].reply('two');
+  assert.equal(await second, 'two');
+  t.mock.timers.tick(60000);                                // nothing running: nothing to give up on
+  assert.equal(client.status.state, 'ready');
+
+  client.timeout = 0;                                       // 0: wait for as long as it takes
+  const patient = client.call('compile_note', ['z', '{}']);
+  t.mock.timers.tick(10 * 60000);
+  assert.equal(workers[0].terminated, false);
+  workers[0].reply('three');
+  assert.equal(await patient, 'three');
+});
+
 test('calling a stopped engine is an error, not a hang', async () => {
   const { client } = setup();
   await assert.rejects(client.call('compile_note'), /not running/);
