@@ -517,7 +517,58 @@ class Renderer:
                 classes.append("p")
                 break
         cls = f' class="{" ".join(classes)}"' if classes else ""
-        return f"<{tag}{cls}{node.a.get('da', '')}>{lead}{self.inline(node.children)}{tail}</{tag}>"
+        return f"<{tag}{cls}{node.a.get('da', '')}>{self.lines(node.children, lead, tail)}</{tag}>"
+
+    def lines(self, children: list, lead: str = "", tail: str = "") -> str:
+        """What a paragraph holds, a line of it with ``\\hfill`` on it written as a row.
+
+        A fill pushes apart what stands before it and what stands after it on its line. Such
+        a line is a row of its sides, with the fills between them (document.css lays it out
+        so). A piece of a row loses the space at its ends: were each word, formula and
+        emphasis a piece of its own, "Solve $x$ for" would be written without its spaces. So
+        a side is one piece, and inside it the line is as anywhere else.
+
+        A line ends where the paragraph does, at ``\\\\``, and at what stands on lines of its
+        own (a displayed formula). A line without a fill is written as it always was.
+        """
+        for child in children:
+            if type(child) is not str and child.kind == "hspace" and child.a["width"] is None:
+                break
+        else:
+            return f"{lead}{self.inline(children)}{tail}"
+        out: list[str] = []
+        sides = [lead]      # of the line being read: what stands between its fills
+        first = True        # that line begins the paragraph
+        start = 0
+        for index, child in enumerate(children):
+            if type(child) is str:
+                continue
+            kind = child.kind
+            if kind == "hspace":
+                if child.a["width"] is None:
+                    sides[-1] += self.inline(children[start:index])
+                    sides.append("")
+                    start = index + 1
+            elif kind == "br" or kind == "parbreak" or kind in BLOCK_KINDS:
+                sides[-1] += self.inline(children[start:index])
+                out.append(self.row(sides, first))
+                # A row is a block: the line has ended with it, and <br> would add an empty one.
+                if kind != "br" or len(sides) == 1:
+                    out.append(self.inline(children[index:index + 1]))
+                sides = [""]
+                first = False
+                start = index + 1
+        sides[-1] += self.inline(children[start:]) + tail
+        out.append(self.row(sides, first))
+        return "".join(out)
+
+    def row(self, sides: list, first: bool) -> str:
+        """A line of a paragraph from its sides: as it is if it has no fill, and a row if it has."""
+        if len(sides) == 1:
+            return sides[0]
+        between = '<span class="hfill"></span>'.join(
+            f'<span class="side">{side}</span>' if side.strip() else "" for side in sides)
+        return f'<span class="row{" first" if first else ""}">{between}</span>'
 
     def b_heading(self, node: Node) -> str:
         level = node.a["level"]

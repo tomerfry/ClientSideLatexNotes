@@ -85,9 +85,16 @@ p, .p { margin: 0 0 .85em; }
 .doc.indent p.cont, .doc.indent p.noindent, .doc.indent .p.cont, .doc.indent .p.noindent, .doc.indent .tail,
 .doc.indent .thm > :first-child, .doc.indent .proof > :first-child, .doc.indent .item-body > :first-child,
 .doc.indent td p, .doc.indent .caption p { text-indent: 0; }
-.doc.indent .p > * { text-indent: 0; }
-p:has(> .hfill) { display: flex; flex-wrap: wrap; }
+.doc.indent .p > :not(.row) { text-indent: 0; }
+/* \hfill pushes apart what stands before it and what stands after it on its line. The engine
+   writes such a line as a row (.row) of its sides (.side), with the fills between them. Every
+   piece of a row loses the space at its ends, so the words, formulas and emphasis of a side
+   are not pieces of their own. */
+.row { display: flex; flex-wrap: wrap; }
 .hfill { flex: 1 1 1em; }
+/* The indent of a paragraph is that of its first line: of the side it begins with, and of no other. */
+.row > .side { text-indent: 0; }
+.row.first > .side:first-child { text-indent: inherit; }
 .hspace { display: inline-block; }
 .parbreak { display: block; height: .7em; }
 .vspace { max-height: 60vh; }

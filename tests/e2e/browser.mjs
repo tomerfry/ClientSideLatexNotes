@@ -385,6 +385,75 @@ try {
     await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
   });
 
+  await step('a line with \\hfill is a row of its sides, and keeps the spaces between its words and formulas', async () => {
+    const kept = await lemma((app) => app.editor.text);
+    await replaceText([
+      'Solve $s^2 = 1$ for \\textbf{real} $s$. \\hfill (5 points)', '',
+      'left \\hfill middle \\hfill right', '',
+      '\\textbf{Math 101} \\hfill Homework 3\\\\ Name \\hfill Friday', '',
+      '\\begin{description}\\item[Name] what it is. \\hfill p. 12\\end{description}', '',
+    ].join('\n'));
+    await note.getByText('5 points').waitFor({ timeout: STEP_TIMEOUT });
+    await note.getByText('Friday').waitFor({ timeout: STEP_TIMEOUT });
+    await note.getByText('p. 12').waitFor({ timeout: STEP_TIMEOUT });
+    await settled();
+    const found = await page.evaluate(() => {
+      const doc = document.querySelector('.preview-host').shadowRoot.querySelector('.doc');
+      const [filled, three, head, named] = doc.querySelectorAll('p');
+      const box = (element) => element.getBoundingClientRect();
+      const off = (distance) => Math.round(Math.abs(distance));
+      // Where a character of a text begins or ends on the page.
+      const edge = (text, at, side) => {
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        return range.getBoundingClientRect()[side];
+      };
+      // Where the words of an element end: not where its box does, if they are moved in it.
+      const ends = (element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return Math.max(...[...range.getClientRects()].map((rect) => rect.right));
+      };
+      const sides = (element) => [...element.querySelectorAll('.side')];
+      const [first, second] = filled.querySelectorAll('.tex');
+      const strong = filled.querySelector('strong');
+      const solve = first.previousSibling;      // "Solve "
+      const forReal = first.nextSibling;        // " for "
+      const thirds = sides(three).map(box);
+      const rows = [...head.querySelectorAll('.row')];
+      return {
+        display: getComputedStyle(filled.querySelector('.row')).display,
+        sides: sides(filled).map((side) => side.textContent.replace(/\s+/g, ' ').trim().slice(0, 5)),
+        // Between "Solve" and the formula, the formula and "for", "for" and "real", "real" and the formula.
+        gaps: [
+          box(first).left - edge(solve, solve.data.trimEnd().length - 1, 'right'),
+          edge(forReal, 1, 'left') - box(first).right,
+          box(strong).left - edge(forReal, forReal.data.trimEnd().length - 1, 'right'),
+          box(second).left - box(strong).right,
+        ].map((gap) => Math.round(gap * 10) / 10),
+        oneLine: box(sides(filled)[1]).top < box(sides(filled)[0]).bottom,
+        // What follows the fill ends at the margin: in a paragraph, and in an item of a description,
+        // whose first line hangs out by an indent that is not the last side's.
+        fromTheMargin: [filled, named].map((para) => off(box(para).right - ends(sides(para).pop()))),
+        // Of three sides the first is at one margin and the last at the other, and the two fills are equal.
+        three: [thirds[0].left - box(three).left, box(three).right - thirds[2].right, (thirds[1].left - thirds[0].right) - (thirds[2].left - thirds[1].right)].map(off),
+        // Two lines, each from margin to margin, the second under the first.
+        head: rows.map((row) => [off(box(sides(row)[0]).left - box(head).left), off(box(head).right - ends(sides(row)[1]))]),
+        under: rows.length === 2 && box(rows[1]).top >= box(rows[0]).bottom - 1 && box(rows[1]).top < box(rows[0]).bottom + 4,
+      };
+    });
+    assert.deepEqual([found.display, found.sides, found.oneLine], ['flex', ['Solve', '(5 po'], true]);
+    // Each word, formula and emphasised word was a piece of the row, and a piece loses the space at its ends.
+    assert.ok(found.gaps.every((gap) => gap > 2 && gap < 12), `a space stands between the words and the formulas (${found.gaps.join(', ')} px)`);
+    assert.deepEqual(found.fromTheMargin, [0, 0], 'what follows \\hfill ends at the margin, in a paragraph and in a description');
+    assert.ok(found.three.every((distance) => distance <= 1), `two fills share the room between three sides (${found.three.join(', ')} px off)`);
+    assert.deepEqual([found.head, found.under], [[[0, 0], [0, 0]], true], 'a line ended by \\\\ is a row of its own, with no empty line after it');
+    assert.match(await status('problems'), /No problems/);
+    await replaceText(kept);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
+  });
+
   await step('a double click in the preview leads to the source', async () => {
     await note.locator('.sec', { hasText: 'Structure' }).dblclick();
     const line = await until(

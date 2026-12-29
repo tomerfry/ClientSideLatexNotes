@@ -63,6 +63,98 @@ class ParagraphTest(unittest.TestCase):
         self.assertEqual(compile_tex("Four short plain words.")["stats"]["words"], 4)
 
 
+class FillTest(unittest.TestCase):
+    """``\\hfill``: a line with one on it is a row of its sides, with the fills between them.
+
+    A piece of a row loses the space at its ends. A word, a formula and an emphasised word are
+    therefore not pieces of their own, or "Solve $x$ for" would be written without its spaces:
+    what stands on one side of a fill is one piece.
+    """
+
+    @staticmethod
+    def row(*sides, first=True):
+        """A row as the engine writes it. ``None`` is a side with nothing on it."""
+        between = '<span class="hfill"></span>'.join(
+            "" if side is None else f'<span class="side">{side}</span>' for side in sides)
+        return f'<span class="row{" first" if first else ""}">{between}</span>'
+
+    def test_a_line_with_a_fill_is_a_row_of_its_sides(self):
+        self.assertEqual(html(r"left \hfill right"),
+                         '<p><span class="row first"><span class="side">left </span><span class="hfill"></span>'
+                         '<span class="side">right</span></span></p>')
+        self.assertEqual(html(r"left \hfill right"), f"<p>{self.row('left ', 'right')}</p>")
+
+    def test_a_side_holds_its_words_formulas_and_emphasis(self):
+        self.assertEqual(
+            html(r"Solve $x$ for \textbf{real} $x$. \hfill (5 points)"),
+            "<p>" + self.row('Solve <span class="tex" data-o="6">x</span> for <strong>real</strong> '
+                             '<span class="tex" data-o="28">x</span>. ', "(5 points)") + "</p>")
+
+    def test_a_side_with_nothing_on_it_is_not_written(self):
+        self.assertEqual(html(r"\hfill right"), f"<p>{self.row(None, 'right')}</p>")
+        self.assertEqual(html(r"left \hfill"), f"<p>{self.row('left ', None)}</p>")
+        self.assertEqual(html(r"a \hfill\hfill c"), f"<p>{self.row('a ', None, 'c')}</p>")
+
+    def test_two_fills_make_three_sides(self):
+        self.assertEqual(html(r"a \hfill b \hfill c"), f"<p>{self.row('a ', 'b ', 'c')}</p>")
+
+    def test_a_forced_break_ends_the_row(self):
+        # The head of a sheet of homework: two lines, each with something at either margin.
+        self.assertEqual(
+            html(r"\textbf{Math 101} \hfill Homework 3\\ Name \hfill Friday"),
+            "<p>" + self.row("<strong>Math 101</strong> ", "Homework 3")
+            + self.row(" Name ", "Friday", first=False) + "</p>")
+        self.assertEqual(html(r"a \hfill b \newline c \hfill d"),
+                         "<p>" + self.row("a ", "b ") + self.row("c ", "d", first=False) + "</p>")
+
+    def test_a_line_without_a_fill_is_as_it_always_was(self):
+        self.assertEqual(html(r"Intro \\ a \hfill b \\ last"),
+                         "<p>Intro <br>" + self.row(" a ", "b ", first=False) + " last</p>")
+
+    def test_a_row_ends_its_line_by_itself(self):
+        # <br> after a row would be a line with nothing on it: the row is a line already.
+        self.assertEqual(html(r"a \hfill b \\ c"), "<p>" + self.row("a ", "b ") + " c</p>")
+        self.assertEqual(html(r"a \hfill b \\"), "<p>" + self.row("a ", "b ") + "</p>")
+        # Two breaks ask for an empty line, and get it.
+        self.assertEqual(html(r"a \hfill b \\ \\ c"), "<p>" + self.row("a ", "b ") + " <br> c</p>")
+
+    def test_only_the_row_that_begins_the_paragraph_is_first(self):
+        # The indent of a paragraph is that of its first line (document.css).
+        self.assertEqual(html(r"Intro \\ a \hfill b"), "<p>Intro <br>" + self.row(" a ", "b", first=False) + "</p>")
+        self.assertEqual(html(r"\noindent a \hfill b"), '<p class="noindent">' + self.row("a ", "b") + "</p>")
+
+    def test_what_a_paragraph_begins_and_ends_with_is_on_its_sides(self):
+        # The name of a theorem is on the first side, the end of a proof on the last.
+        self.assertIn("<p>" + self.row('<span class="thm-head"><span class="thm-name">Theorem 1</span>.</span> Claim. ',
+                                       '<span class="tex" data-o="29">\\square</span>') + "</p>",
+                      html(r"\begin{theorem}Claim. \hfill $\square$\end{theorem}"))
+        self.assertIn("<p>" + self.row('<span class="proof-head">Proof.</span> Done. ',
+                                       'ok <span class="qed">\u25a1</span>') + "</p>",
+                      html(r"\begin{proof}Done. \hfill ok\end{proof}"))
+        # Where a break has ended the last row, the end of the proof follows it.
+        self.assertIn(self.row('<span class="proof-head">Proof.</span> a ', "b ") + ' <span class="qed">\u25a1</span></p>',
+                      html("\\begin{proof}a \\hfill b \\\\\n\\end{proof}"))
+
+    def test_a_blank_line_inside_a_group_ends_the_row(self):
+        self.assertEqual(html("{a \\hfill b\n\nc \\hfill d}"),
+                         "<p>" + self.row("a ", "b") + '<span class="parbreak"></span>'
+                         + self.row("c ", "d", first=False) + "</p>")
+
+    def test_a_space_of_a_given_width_is_part_of_its_side(self):
+        self.assertEqual(html(r"A \hspace{1cm} B \hfill C"),
+                         "<p>" + self.row('A <span class="hspace" style="width:1cm"></span> B ', "C") + "</p>")
+
+    def test_a_paragraph_without_a_fill_is_as_it_was(self):
+        self.assertEqual(html("no fill here"), "<p>no fill here</p>")
+        self.assertEqual(html(r"no fill \\ here"), "<p>no fill <br> here</p>")
+        self.assertEqual(html(r"A \hspace{1cm} B"), '<p>A <span class="hspace" style="width:1cm"></span> B</p>')
+        # A fill inside emphasis is not on a line of the paragraph: no row is made of it.
+        self.assertEqual(html(r"\emph{a \hfill b}"), '<p><em>a <span class="hfill"></span>b</em></p>')
+
+    def test_the_words_are_counted_once(self):
+        self.assertEqual(compile_tex(r"one two \hfill three four \\ five")["stats"]["words"],
+                         compile_tex(r"one two three four \\ five")["stats"]["words"])
+
 class InlineStyleTest(unittest.TestCase):
     def test_font_commands(self):
         self.assertEqual(
