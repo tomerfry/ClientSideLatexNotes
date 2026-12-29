@@ -206,6 +206,9 @@ class RobustnessTest(unittest.TestCase):
         "mutual recursion": "\\newcommand{\\a}{\\b}\\newcommand{\\b}{\\a}\\a",
         "recursive environment": "\\newenvironment{e}{\\begin{e}}{\\end{e}}\\begin{e}x\\end{e}",
         "recursive math macro": "\\newcommand{\\o}[1][x]{\\o[#1]}$\\o$",
+        "doubling recursion": "\\newcommand{\\a}[1]{\\a{#1#1}}\\a{xx} $\\a{xx}$",
+        "doubling recursion in a formula": "\\newcommand{\\o}[2][x]{\\o[#1]{#2#2}}$\\o{yy}$",
+        "doubling environment": "\\newenvironment{e}[1]{\\begin{e}{#1#1}}{\\end{e}}\\begin{e}{xx}x\\end{e}",
     }
 
     def test_pathological_input_is_survived(self):

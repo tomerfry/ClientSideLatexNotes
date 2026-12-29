@@ -77,8 +77,12 @@ A note is broken most of the time while it is being typed, so:
   formula was meant to run on to the next one.
 * `$$` with nothing after it is an empty formula, not an error: it is what an
   editor leaves behind when it pairs a typed `$`.
-* Nesting is capped (40 levels) and so is macro expansion (200 levels deep,
-  100 000 in total), so no input can hang or overflow the stack.
+* Nesting is capped (40 levels) and so is macro expansion: 200 levels deep and
+  100 000 expansions in all, and, because a definition such as
+  `\newcommand{\a}[1]{\a{#1#1}}` doubles its argument at every step,
+  100 000 characters from one expansion and 2 000 000 from all of them. Past a
+  limit the expansion is left out and reported (`expansion-limit`). No input
+  can hang the engine or overflow its stack.
 
 ## Safety
 

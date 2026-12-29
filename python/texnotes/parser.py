@@ -26,8 +26,8 @@ from .lexer import (
     STAR, SUB, SUP, TEXT, TILDE, VERB, VERBENV, WS, split_verb, split_verbatim_env, tokenize,
 )
 from .state import (
-    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, plain_text,
-    substitute_args, to_alpha, to_roman,
+    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, expansion, plain_text,
+    to_alpha, to_roman,
 )
 from .textdata import (
     ACCENTS, CONTROL_SYMBOLS, TEXT_SYMBOLS, apply_accent, css_length, resolve_color,
@@ -43,6 +43,7 @@ S_CELL = 16    # & and \\ end the run (table cell)
 
 MAX_DEPTH = 40
 MAX_EXPANSIONS = 100000      # macro expansions in one note
+MAX_EXPANDED_CHARS = 2000000 # ...and the text they may produce together
 MAX_EXPANSION_DEPTH = 200    # expansions inside expansions: deeper is a recursive definition
 #: Sectioning commands up to this level end an unclosed "strict" environment.
 SECTION_BREAK_LEVEL = 3
@@ -436,6 +437,7 @@ class Parser:
         self.list_levels = {"ul": 0, "ol": 0, "dl": 0}
         self.depth = 0
         self.expansions = 0
+        self.expanded = 0                      # characters the expansions have produced
         self.regions: list[int] = []           # open expansions, as "tokens left after it"
         self.runaway_pos = -1
         self.noindent = False
@@ -659,10 +661,16 @@ class Parser:
 
     # ── macro expansion ───────────────────────────────────────────────────
 
-    def splice(self, start: int, end: int, text: str, pos: int) -> bool:
-        """Replace tokens [start, end) by the tokens of ``text``."""
+    def splice(self, start: int, end: int, text: str | None, pos: int) -> bool:
+        """Replace tokens [start, end) by the tokens of ``text``.
+
+        ``text`` is None for an expansion that would produce more than one may
+        (``state.expansion``): it is reported and left out, like one that goes
+        over any other limit.
+        """
         toks = self.toks
         self.expansions += 1
+        self.expanded += len(text) if text is not None else 0
         # An expansion is nested in another while the parser is still inside
         # the text that one produced. The end of that text is remembered as the
         # number of tokens after it, which later splices cannot change.
@@ -670,7 +678,12 @@ class Parser:
         remaining = len(toks) - start
         while regions and remaining <= regions[-1]:
             regions.pop()
-        if self.expansions > MAX_EXPANSIONS:
+        if text is None:
+            if pos != self.runaway_pos:
+                self.runaway_pos = pos
+                self.st.diag("error", "expansion-limit",
+                             "this expands to more text than a note can hold (is a definition recursive?)", pos, pos + 1)
+        elif self.expansions > MAX_EXPANSIONS or self.expanded > MAX_EXPANDED_CHARS:
             if not self.expansion_warned:
                 self.expansion_warned = True
                 self.st.diag("error", "expansion-limit", "this note expands too many macros", pos, pos + 1)
@@ -707,12 +720,12 @@ class Parser:
         else:
             args = []
             self.skip_ws()  # TeX drops the spaces after a control word
-        self.splice(start, self.i, substitute_args(macro.body, args), pos)
+        self.splice(start, self.i, expansion(macro.body, args), pos)
 
     def expand_user_env(self, name: str, spec: UserEnv, begin: int, pos: int) -> None:
         args = self.read_macro_args(spec.nargs, spec.default)
-        if self.splice(begin, self.i, substitute_args(spec.begin, args), pos):
-            self.user_env_stack.append((name, substitute_args(spec.end, args)))
+        if self.splice(begin, self.i, expansion(spec.begin, args), pos):
+            self.user_env_stack.append((name, expansion(spec.end, args)))
 
     def splice_user_env_end(self, after: int) -> None:
         _name, end_code = self.user_env_stack.pop()
@@ -1241,7 +1254,12 @@ class Parser:
                     budget -= 1
                     macro = optional_macros[text[1:]]
                     args, after = read_args_from(tokens, j + 1, macro.nargs, macro.default)
-                    tokens[j:after] = tokenize(substitute_args(macro.body, args), pos)[:-1]
+                    expanded = expansion(macro.body, args)
+                    if expanded is None or self.expanded > MAX_EXPANDED_CHARS:
+                        budget = 0      # left as it stands: the math renderer has limits of its own
+                        continue
+                    self.expanded += len(expanded)
+                    tokens[j:after] = tokenize(expanded, pos)[:-1]
                     n = len(tokens)
                     continue
                 if text == "\\label":

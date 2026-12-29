@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from _engine import codes, compile_tex, html
@@ -72,6 +73,54 @@ class MacroTest(unittest.TestCase):
             f"\\newcommand{{\\{chr(98 + i)}}}{{\\{chr(97 + i)}\\{chr(97 + i)}\\{chr(97 + i)}}}" for i in range(20))
         result = compile_tex(source + "\\u")
         self.assertIn("expansion-limit", [d["code"] for d in result["diagnostics"]])
+
+    def test_a_definition_that_doubles_its_argument_is_stopped_by_its_size(self):
+        # Counting expansions is not enough here: thirty of these are a gigabyte of text.
+        started = time.perf_counter()
+        result = compile_tex("\\newcommand{\\a}[1]{\\a{#1#1}}\n\\a{xx}\n\nstill here")
+        self.assertLess(time.perf_counter() - started, 3)
+        (problem,) = result["diagnostics"]
+        self.assertEqual((problem["code"], problem["line"]), ("expansion-limit", 2))
+        self.assertIn("more text than a note can hold", problem["message"])
+        self.assertIn("still here", result["blocks"][-1]["html"])
+
+    def test_so_is_one_that_does_it_through_other_definitions(self):
+        chain = "".join(f"\\newcommand{{\\{chr(97 + i)}}}[1]{{\\{chr(98 + i)}{{#1#1}}}}" for i in range(24))
+        started = time.perf_counter()
+        result = compile_tex(chain + "\\newcommand{\\y}[1]{#1}\n\\a{x}")
+        self.assertLess(time.perf_counter() - started, 3)
+        self.assertEqual([d["code"] for d in result["diagnostics"]], ["expansion-limit"])
+
+    def test_one_expansion_may_be_large_but_not_huge(self):
+        define = "\\newcommand{\\many}[1]{" + "#1" * 500 + "}"
+        self.assertEqual(html(define + "\\many{" + "x" * 100 + "}"), "<p>" + "x" * 50000 + "</p>")
+        result = compile_tex(define + "\\many{" + "x" * 300 + "} after")
+        self.assertEqual([d["code"] for d in result["diagnostics"]], ["expansion-limit"])
+        self.assertEqual(result["blocks"][0]["html"], "<p>after</p>")
+
+    def test_the_text_all_expansions_produce_is_limited_too(self):
+        source = "\\newcommand{\\many}[1]{" + "#1" * 500 + "}\n" + ("\\many{" + "x" * 100 + "}\n") * 60
+        started = time.perf_counter()
+        result = compile_tex(source)
+        self.assertLess(time.perf_counter() - started, 5)
+        self.assertEqual([d["message"] for d in result["diagnostics"]], ["this note expands too many macros"])
+
+    def test_an_environment_that_doubles_its_argument_is_stopped(self):
+        started = time.perf_counter()
+        result = compile_tex("\\newenvironment{dbl}[1]{\\begin{dbl}{#1#1}}{}\n\\begin{dbl}{xx} a \\end{dbl}")
+        self.assertLess(time.perf_counter() - started, 3)
+        self.assertEqual([d["code"] for d in result["diagnostics"]], ["expansion-limit"])
+        closing = compile_tex("\\newenvironment{big}[1]{}{" + "#1" * 500 + "}\\begin{big}{" + "x" * 300 + "}a\\end{big}")
+        self.assertEqual([d["code"] for d in closing["diagnostics"]], ["expansion-limit"])
+        self.assertEqual(closing["blocks"][0]["html"], "<p>a</p>")
+
+    def test_a_doubling_definition_in_a_formula_is_left_to_the_math_renderer(self):
+        # The engine expands a command with an optional argument itself, inside formulas too.
+        started = time.perf_counter()
+        result = compile_tex("\\newcommand{\\o}[2][x]{\\o[#1]{#2#2}} $\\o{yy}$")
+        self.assertLess(time.perf_counter() - started, 3)
+        self.assertNotIn("crashed", result)
+        self.assertLess(len(result["blocks"][0]["html"]), 300000)
 
     def test_diagnostics_inside_an_expansion_point_at_the_call(self):
         result = compile_tex("\\newcommand{\\bad}{\\nosuchthing}\nUse \\bad here")
