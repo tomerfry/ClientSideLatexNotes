@@ -1,0 +1,6 @@
+{
+  "package": "texnotes",
+  "files": [
+    "texnotes/__init__.py"
+  ]
+}

@@ -1,0 +1,73 @@
+/* Application frame: top bar, workspace (editor | preview), status bar. */
+
+.app {
+  display: grid;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h);
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* ── top bar ───────────────────────────────────────────────── */
+.topbar {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 10px 0 12px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.brand {
+  display: flex; align-items: baseline; gap: .5em;
+  font-family: var(--font-doc);
+  font-size: 19px; font-style: italic; letter-spacing: .01em;
+  color: var(--text);
+  user-select: none;
+  white-space: nowrap;
+}
+.brand-mark { align-self: center; width: 22px; height: 22px; color: var(--accent); stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
+.brand-tag { font: 400 12px var(--font-ui); font-style: normal; color: var(--text-faint); }
+.topbar-spacer { flex: 1; }
+.topbar-group { display: flex; align-items: center; gap: 4px; }
+
+/* ── workspace ─────────────────────────────────────────────── */
+.sidebar { grid-row: 2; display: flex; min-height: 0; background: var(--bg-2); border-right: 1px solid var(--line); }
+.workspace { grid-row: 2; grid-column: 2; display: flex; min-width: 0; min-height: 0; }
+
+.pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.pane-editor { flex: 0 0 var(--split, 50%); background: var(--bg); }
+.pane-preview { flex: 1 1 0; background: var(--paper); }
+.splitter {
+  flex: 0 0 5px; cursor: col-resize; background: var(--line);
+  transition: background var(--dur) var(--ease);
+}
+.splitter:hover, .splitter.dragging { background: var(--accent); }
+
+/* ── empty / welcome state ─────────────────────────────────── */
+.welcome {
+  margin: auto; padding: 2rem; max-width: 34rem; text-align: center;
+  color: var(--text-dim);
+}
+.welcome-mark { width: 64px; height: 64px; color: var(--accent); stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.welcome h1 { margin: .6rem 0 .3rem; font: italic 400 2.1rem var(--font-doc); color: var(--text); }
+.welcome p { font-size: 14px; }
+
+/* ── status bar ────────────────────────────────────────────── */
+.statusbar {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 12px;
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 12px;
+  white-space: nowrap; overflow: hidden;
+}
+.status-item { display: inline-flex; align-items: center; gap: 6px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.status-dot[data-state="loading"] { background: var(--warn); animation: status-pulse 1s var(--ease) infinite alternate; }
+.status-dot[data-state="ready"] { background: var(--ok); }
+.status-dot[data-state="busy"] { background: var(--info); animation: status-pulse .6s var(--ease) infinite alternate; }
+.status-dot[data-state="error"] { background: var(--err); }
+.status-spacer { flex: 1; }
+@keyframes status-pulse { from { opacity: .45; transform: scale(.75); } to { opacity: 1; transform: scale(1.1); } }

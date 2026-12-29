@@ -1,0 +1,73 @@
+/* Design tokens.
+ *
+ * Every colour, font and measure the UI uses is a custom property defined
+ * here, so a theme is nothing more than a different set of values (see
+ * themes.css) and the settings dialog can override any of them at runtime.
+ *
+ * Naming: surfaces go bg -> bg-2 -> bg-3 (page, panel, raised); text goes
+ * text -> text-dim -> text-faint. `paper`/`ink` belong to the rendered note,
+ * `syn-*` to editor syntax highlighting.
+ */
+
+:root {
+  /* geometry */
+  --radius-s: 5px;
+  --radius: 8px;
+  --radius-l: 14px;
+  --topbar-h: 46px;
+  --statusbar-h: 26px;
+  --rail-w: 46px;
+  --sidebar-w: 272px;
+
+  /* motion */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --dur: 170ms;
+
+  /* type */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, Menlo, monospace;
+  --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif;
+  --ui-size: 13px;
+
+  /* ── chalkboard (default theme) ───────────────────────────── */
+  color-scheme: dark;
+  --bg: #16201d;
+  --bg-2: #1b2723;
+  --bg-3: #22312c;
+  --bg-inset: #121a18;
+  --line: #2c3d37;
+  --line-strong: #40564e;
+
+  --text: #ecebe1;
+  --text-dim: #a8b5ad;
+  --text-faint: #6f8279;
+
+  --accent: #f3d67a;
+  --accent-ink: #1c1a0c;
+  --accent-2: #8fd3e8;
+  --ok: #a5dd9b;
+  --warn: #f2b584;
+  --err: #f29aa8;
+  --info: #8fd3e8;
+
+  --syn-command: #8fd3e8;
+  --syn-math: #f3d67a;
+  --syn-env: #f29aa8;
+  --syn-brace: #9fb0a7;
+  --syn-arg: #a5dd9b;
+  --syn-number: #c9a8f0;
+  --syn-comment: #5f746b;
+  --syn-error: #ff8f8f;
+
+  --paper: #19241f;
+  --ink: #f0efe6;
+  --ink-dim: #b7c2ba;
+  --rule: #384b44;
+  --doc-accent: #f3d67a;
+  --doc-link: #8fd3e8;
+
+  --grid: rgba(236, 235, 225, .035);
+  --selection: rgba(143, 211, 232, .24);
+  --shadow: 0 12px 34px rgba(0, 0, 0, .38);
+  --focus: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+}
