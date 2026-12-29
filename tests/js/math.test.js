@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import katex from '../../vendor/katex/katex.js';
 import { MathRenderer } from '../../src/preview/math.js';
 import { compileFile, compileSource, engineMissing, formulasOf } from './_engine.js';
 
@@ -95,14 +96,105 @@ test('a syntax error says what is wrong and where', () => {
   assert.equal(math.render('a }', false).error.position, 2);
 });
 
+test('a problem met inside a macro is placed at the whole formula', () => {
+  // KaTeX reports it at an offset into the text that defined the macro, which is not a place in the formula.
+  const math = new MathRenderer();
+  math.setDefinitions('\\def\\pad{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\\def\\half{x^}\\def\\odd{\\nosuch}');
+  const long = 'a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s + t + ';
+  const broken = math.render(`${long}\\half`, false);
+  assert.match(broken.error.message, /Expected group after/);
+  assert.deepEqual([broken.error.position, broken.error.length], [-1, 0]);
+
+  const unknown = math.render(`${long}\\odd + \\nosuchother`, false);
+  assert.equal(unknown.error, null);
+  assert.deepEqual(unknown.unknown, [
+    { name: '\\nosuch', position: -1, length: 7 },
+    { name: '\\nosuchother', position: long.length + 7, length: 12 },
+  ]);
+
+  // ...while one in the formula itself is still found, at its start, its end and far inside
+  assert.equal(math.render('}', false).error.position, 0);
+  assert.equal(math.render(`${long}\\frac{1}`, false).error.position, long.length + 8);
+  assert.equal(math.render(`${long}x^ }${long}`, false).error.position, long.length + 1);   // the ^
+});
+
 test('runaway macros and absurd sizes are stopped', () => {
   const math = new MathRenderer();
   math.setDefinitions('\\def\\loop{\\loop x}');
-  assert.match(math.render('\\loop', false).error.message, /Too many expansions/);
+  assert.match(math.render('\\loop', false).error.message, /never stops expanding/);
   const huge = math.render('\\rule{9999em}{9999em}', false);
   assert.equal(huge.error, null);
   assert.match(huge.html, /border-right-width:60em/);
   assert.doesNotMatch(huge.html, /width:9999em/);
+});
+
+test('macros that multiply what they are given are stopped by what they produce', () => {
+  // KaTeX counts expansions: thirty of the first one are a gigabyte of tokens.
+  const cases = {
+    'doubles its argument': ['\\def\\a#1{\\a{#1#1}}', '\\a{xx}'],
+    'defined in the formula': ['', '\\def\\a#1{\\a{#1#1}}\\a{xx}'],
+    'defined in a group': ['', '{\\newcommand{\\a}[1]{\\a{#1#1}}\\a{xx}}'],
+    'a chain of definitions': [
+      Array.from({ length: 40 }, (_, i) => `\\def\\c${'abcdefghij'[Math.floor(i / 10)]}${'abcdefghij'[i % 10]}#1{`
+        + `\\c${'abcdefghij'[Math.floor((i + 1) / 10)]}${'abcdefghij'[(i + 1) % 10]}{#1#1}}`).join('') + '\\def\\cea#1{#1}',
+      '\\caa{x}',
+    ],
+    'a copy made by \\let': ['\\def\\a#1{\\b{#1#1}}\\let\\b\\a', '\\b{xx}'],
+    'a large body, used often': [`\\def\\big{${'x'.repeat(5000)}}`, '\\big'.repeat(50)],
+    'many copies of a long argument': [`\\def\\many#1{${'#1'.repeat(400)}}`, `\\many{${'y'.repeat(400)}}`],
+    'through \\edef': ['\\def\\d#1{#1#1}', `\\edef\\e{${'\\d{'.repeat(24)}x${'}'.repeat(24)}}\\e`],
+  };
+  for (const [name, [definitions, tex]] of Object.entries(cases)) {
+    const math = new MathRenderer();
+    const started = performance.now();
+    math.setDefinitions(definitions);
+    assert.deepEqual(math.definitionErrors, [], name);
+    const result = math.render(tex, false);
+    assert.ok(performance.now() - started < 1500, `${name}: took ${Math.round(performance.now() - started)} ms`);
+    assert.equal(result.html, '', name);
+    assert.match(result.error.message, /more than a formula can hold|never stops expanding/, name);
+  }
+});
+
+test('counting what macros produce does not change what they expand to', () => {
+  const definitions = [
+    '\\def\\R{\\mathbb{R}}', '\\def\\norm#1{\\lVert #1\\rVert}', '\\def\\pair#1#2{(#1, #2)}',
+    '\\def\\swap#1#2{#2#1}', '\\def\\ip(#1,#2){\\langle #1, #2\\rangle}',
+    '\\def\\until#1.{\\mathbf{#1}}', '\\def\\twice#1{#1\\,#1}', '\\def\\set#1{\\{#1\\}}', '\\let\\eps\\varepsilon',
+    '\\let\\normcopy\\norm', '\\def\\nine#1#2#3#4#5#6#7#8#9{#9#8#7#6#5#4#3#2#1}', '\\def\\empty{}',
+    '\\def\\nest#1{\\twice{\\twice{#1}}}',
+  ].join('');
+  const formulas = [
+    '\\R^n', '\\norm{x} + \\norm{\\pair{a}{b}}', '\\swap ab + \\swap{\\alpha}{\\frac{1}{2}}', '\\ip(u,v)',
+    '\\until abc. d', '\\twice{\\twice{x}}', '\\set{x \\mid x > 0}', '\\eps + \\normcopy{y}', '\\nine abcdefghi',
+    '\\empty x\\empty', '\\nest{\\R}', '\\def\\local#1{#1^2}\\local{q} + {\\def\\local{w}\\local}\\local3',
+    '\\newcommand{\\opt}[2]{#1_{#2}}\\opt{a}{b}', '\\begin{aligned} \\norm{x} &= \\twice{1} \\\\ &= \\R \\end{aligned}',
+    '\\gdef\\g#1{(#1)}\\g{\\g{x}}', '\\edef\\e{\\twice{y}}\\e', '\\text{a \\twice{b} $\\norm{c}$}',
+  ];
+  const plain = {};
+  katex.renderToString(definitions, { macros: plain, globalGroup: true, throwOnError: true });
+  const math = new MathRenderer();
+  math.setDefinitions(definitions);
+  assert.deepEqual(math.definitionErrors, []);
+  for (const tex of formulas) {
+    for (const display of [false, true]) {
+      const expected = katex.renderToString(tex, { macros: { ...plain }, displayMode: display, throwOnError: true });
+      const result = math.render(tex, display);
+      assert.equal(result.error, null, tex);
+      assert.equal(result.html, expected, tex);
+    }
+  }
+  // and KaTeX's own complaints about a macro's use are still KaTeX's
+  for (const tex of ['\\ip[u,v]', '\\norm', '\\until abc']) {
+    let expected = '';
+    try {
+      katex.renderToString(tex, { macros: { ...plain }, throwOnError: true });
+    } catch (error) {
+      expected = error.rawMessage;
+    }
+    assert.notEqual(expected, '', tex);
+    assert.equal(math.render(tex, false).error.message, expected, tex);
+  }
 });
 
 /** The tags of some HTML as [{ name, attrs }]; fails if anything looks like a tag but is not read as one. */

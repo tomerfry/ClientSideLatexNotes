@@ -91,7 +91,18 @@ custom properties and inherit through the shadow boundary, so themes reach it.
   reports what is wrong inside a formula. `preview.js` turns KaTeX's errors
   into the same diagnostic shape (`math-syntax`, `math-undefined`,
   `math-macro`), positioned in the source through each formula's `data-o`
-  offset, and the app shows both lists together.
+  offset, and the app shows both lists together. A formula without an offset
+  is a copy (a heading in the table of contents) and reports nothing. KaTeX
+  places a problem it meets inside a macro in the text that defined the
+  macro; `math.js` recognises that and blames the whole formula instead.
+* **A note cannot make KaTeX work for ever.** KaTeX limits the lengths a
+  formula may name (`maxSize`) and how often macros are expanded
+  (`maxExpand`), but not how much an expansion produces, and
+  `\def\a#1{\a{#1#1}}` doubles its argument every time. `math.js` therefore
+  hands KaTeX each of the note's macros as a function that does the same
+  expansion and counts the tokens: 20 000 per formula, then the formula fails
+  with a message. `maxSize` bounds sizes, not places: `\hspace{-99em}` still
+  moves a formula, though never out of the preview pane.
 * **Preview → source.** A double click (configurable) finds the block, then
   the formula or the word that was clicked, and moves the editor there.
   **Source → preview.** The block the cursor is in is marked and kept in view.
