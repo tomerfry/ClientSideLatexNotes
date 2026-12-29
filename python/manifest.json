@@ -3,6 +3,7 @@
   "files": [
     "texnotes/__init__.py",
     "texnotes/api.py",
+    "texnotes/archive.py",
     "texnotes/compiler.py",
     "texnotes/complete.py",
     "texnotes/knowledge.py",

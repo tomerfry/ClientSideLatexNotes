@@ -117,7 +117,7 @@ export class EngineClient {
     if (this.status.state !== 'idle') this.#setStatus('idle', 'engine stopped');
   }
 
-  /** Call texnotes.api.<fn>(...args). Arguments and result are strings. */
+  /** Call texnotes.api.<fn>(...args). Arguments and result are strings, or bytes (a Uint8Array) for an archive. */
   call(fn, args = [], { priority = 0, key = null } = {}) {
     if (!this.#worker) return Promise.reject(new Error('the engine is not running'));
     return this.#enqueue({ method: 'call', params: { fn, args }, priority, key });

@@ -8,11 +8,20 @@ function append(parent, child) {
   else parent.append(child instanceof Node ? child : document.createTextNode(String(child)));
 }
 
+/* `style: { color: 'red', '--depth': 2 }`: a custom property is not a field of el.style, and has to be set by name. */
+function applyStyle(el, style) {
+  for (const [name, value] of Object.entries(style)) {
+    if (value == null || value === false) continue;
+    if (name.startsWith('--')) el.style.setProperty(name, String(value));
+    else el.style[name] = value;
+  }
+}
+
 function applyProps(el, props) {
   for (const [key, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
     if (key === 'class') el.setAttribute('class', Array.isArray(value) ? value.filter(Boolean).join(' ') : value);
-    else if (key === 'style' && typeof value === 'object') Object.assign(el.style, value);
+    else if (key === 'style' && typeof value === 'object') applyStyle(el, value);
     else if (key === 'dataset') Object.assign(el.dataset, value);
     else if (key === 'html') el.innerHTML = value;
     else if (key === 'text') el.textContent = value;

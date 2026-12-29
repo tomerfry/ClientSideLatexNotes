@@ -1,0 +1,30 @@
+/* On paper there is only the note: black on white, whatever the theme.
+ * The rules that belong to the note itself (page breaks, what may not be
+ * split) are in document.css, inside the preview's shadow root. */
+
+@media print {
+  :root {
+    color-scheme: light !important;
+    --paper: #fff !important;
+    --ink: #111 !important;
+    --ink-dim: #444 !important;
+    --rule: #b9b9b9 !important;
+    --doc-accent: #1d4f91 !important;
+    --doc-accent-2: #7a3b00 !important;
+    --doc-link: #1d4f91 !important;
+    --err: #a4001d !important;
+    --warn: #7a4a00 !important;
+    --ok: #17602a !important;
+    --selection: transparent !important;
+  }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  .app { display: block; height: auto; }
+  .topbar, .sidebar, .sidebar-backdrop, .statusbar, .pane-editor, .splitter,
+  .preview-notice, .toasts, .menu, .dialog, .drop-target { display: none !important; }
+  .workspace { display: block; }
+  .workspace > .pane-preview { display: block !important; background: #fff; }
+  .preview-scroll { overflow: visible; background: none; }
+  .preview-host { min-height: 0; }
+}
+
+@page { margin: 18mm 16mm 20mm; }

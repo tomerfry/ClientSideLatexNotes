@@ -12,7 +12,7 @@
  */
 
 import {
-  Compartment, EditorSelection, EditorState, EditorView, Prec, bracketMatching, closeBrackets, closeBracketsKeymap,
+  Compartment, EditorSelection, EditorState, EditorView, Prec, Transaction, bracketMatching, closeBrackets, closeBracketsKeymap,
   crosshairCursor, defaultKeymap, drawSelection, dropCursor, foldGutter, foldKeymap, highlightActiveLine,
   highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars, history, historyKeymap,
   indentOnInput, indentUnit, indentWithTab, keymap, lineNumbers, lintGutter, lintKeymap, placeholder,
@@ -191,6 +191,48 @@ export function createEditor({
     setText(next) {
       tracked.clear();
       view.setState(EditorState.create({ doc: next, extensions: extensions() }));
+    },
+
+    /**
+     * Make the text `next` by changing only the part that differs: for a
+     * change that was made elsewhere (in another tab). The cursor stays where
+     * it is, the change is no step of this editor's undo history, and the
+     * transaction is marked `Transaction.remote`.
+     */
+    syncText(next) {
+      const now = view.state.doc.toString();
+      if (now === next) return;
+      const shortest = Math.min(now.length, next.length);
+      let start = 0;
+      while (start < shortest && now.charCodeAt(start) === next.charCodeAt(start)) start += 1;
+      let end = now.length;
+      let nextEnd = next.length;
+      while (end > start && nextEnd > start && now.charCodeAt(end - 1) === next.charCodeAt(nextEnd - 1)) {
+        end -= 1;
+        nextEnd -= 1;
+      }
+      view.dispatch({
+        changes: { from: start, to: end, insert: next.slice(start, nextEnd) },
+        annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+      });
+    },
+
+    /** Where the cursor is and how far the text is scrolled, to come back to. */
+    get place() {
+      return { selection: view.state.selection.toJSON(), scroll: view.scrollDOM.scrollTop };
+    },
+
+    set place(place) {
+      if (!place) return;
+      try {
+        const selection = EditorSelection.fromJSON(place.selection);
+        const end = view.state.doc.length;
+        if (selection.ranges.every((range) => range.from <= end && range.to <= end)) view.dispatch({ selection });
+      } catch {
+        // A place in a text that has changed since: the top will do.
+      }
+      // The text is laid out after this returns: scroll once it is.
+      view.requestMeasure({ read: () => null, write: () => { view.scrollDOM.scrollTop = place.scroll ?? 0; } });
     },
 
     focus() {

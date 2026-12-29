@@ -36,6 +36,10 @@
 }
 .marker.on { opacity: .6; }
 
+/* another note is on its way: what is still shown is the one before */
+.page.stale > .doc { opacity: .38; transition: opacity 120ms var(--ease) 90ms; }
+.page.stale > .marker { opacity: 0; }
+
 .empty { color: var(--ink-dim); font: 14px/1.5 var(--font-ui); text-align: center; padding: 18vh 1rem 0; }
 .empty b { display: block; margin-bottom: .3em; font: italic 400 1.5rem var(--font-doc); color: var(--ink); }
 
@@ -287,7 +291,10 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 
 @media print {
   .page { max-width: none; padding: 0; }
+  .page.stale > .doc { opacity: 1; }
+  .doc { font-size: 11.5pt; }
   .marker, .empty { display: none; }
+  a { color: inherit; text-decoration: none; }
   .pagebreak { border: 0; margin: 0; }
   .pagebreak::after { content: none; }
   .thm, .proof, .float, .verbatim, .tex-display { break-inside: avoid; }

@@ -3,16 +3,17 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { LiveCompiler, compileDelay, documentOptions, wellFormed } from '../../src/app/compiler.js';
-import { loadDraft, saveDraft } from '../../src/app/draft.js';
+import { dropDraft, loadDraft } from '../../src/app/draft.js';
 import { Settings } from '../../src/core/settings.js';
 import { SCHEMA } from '../../src/core/settings-schema.js';
 import { SUPERSEDED } from '../../src/engine/client.js';
-import { splitFromPointer } from '../../src/ui/splitter.js';
+import { MIN_SIZE, splitFromPointer, splitLimits } from '../../src/ui/splitter.js';
 
 class MemoryStorage {
   data = new Map();
   getItem(key) { return this.data.has(key) ? this.data.get(key) : null; }
   setItem(key, value) { this.data.set(key, String(value)); }
+  removeItem(key) { this.data.delete(key); }
 }
 
 const tick = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -196,17 +197,20 @@ test('a result that arrives after the text was replaced is for another note and 
   assert.equal(log.results[0].result.echo, 'another note');
 });
 
-/* ── the draft ────────────────────────────────────────────────────────── */
+/* ── the draft of the version before the library ──────────────────────── */
 
-test('the draft survives a round trip through storage', () => {
+test('the draft an earlier version kept is read once and then dropped', () => {
   const storage = new MemoryStorage();
   assert.equal(loadDraft(storage), null);
-  assert.equal(saveDraft('\\section{Saved} $x$ \u2014 \ud83d\ude00', storage), true);
+  storage.setItem('lemma.draft', JSON.stringify({ text: '\\section{Saved} $x$ \u2014 \ud83d\ude00', savedAt: 1700000000000 }));
   const draft = loadDraft(storage);
   assert.equal(draft.text, '\\section{Saved} $x$ \u2014 \ud83d\ude00');
-  assert.equal(typeof draft.savedAt, 'number');
-  assert.equal(saveDraft('', storage), true);
-  assert.equal(loadDraft(storage).text, '');
+  assert.equal(draft.savedAt, 1700000000000);
+  storage.setItem('lemma.draft', JSON.stringify({ text: '' }));
+  assert.equal(loadDraft(storage).text, '', 'an empty draft is still a draft');
+  dropDraft(storage);
+  assert.equal(loadDraft(storage), null);
+  assert.equal(storage.getItem('lemma.draft'), null);
 });
 
 test('a damaged or refused draft is no draft, not an error', () => {
@@ -215,9 +219,9 @@ test('a damaged or refused draft is no draft, not an error', () => {
     storage.setItem('lemma.draft', junk);
     assert.equal(loadDraft(storage), null, junk);
   }
-  const refusing = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('quota'); } };
+  const refusing = { getItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } };
   assert.equal(loadDraft(refusing), null);
-  assert.equal(saveDraft('x', refusing), false);
+  assert.doesNotThrow(() => dropDraft(refusing));
 });
 
 /* ── the splitter ─────────────────────────────────────────────────────── */
@@ -231,4 +235,17 @@ test('the split is the share of the workspace on the editor side of the pointer'
   assert.equal(splitFromPointer(rect, 100, 50, 'x'), 0);
   // a workspace that has no size yet must not divide by zero
   assert.ok(Number.isFinite(splitFromPointer({ left: 0, top: 0, width: 0, height: 0 }, 10, 10, 'x')));
+});
+
+test('a pane cannot be made smaller than it can be used, where there is room for two', () => {
+  assert.deepEqual(splitLimits(2000, MIN_SIZE.x), [15, 85], 'a wide workspace: the percentages decide');
+  assert.deepEqual(splitLimits(1000, 200), [20, 80]);
+  assert.deepEqual(splitLimits(1008, 200), [19.9, 80.1], 'rounded towards the middle: never a pixel short');
+  assert.deepEqual(splitLimits(300, 200), [50, 50], 'no room for two: half each');
+  assert.deepEqual(splitLimits(0, 200), [15, 85], 'a workspace that is not laid out yet');
+  assert.deepEqual(splitLimits(600, MIN_SIZE.y), [15, 85]);
+  for (const size of [401, 640, 1008, 1279]) {
+    const [low, high] = splitLimits(size, 200);
+    assert.ok((low / 100) * size >= 200 && ((100 - high) / 100) * size >= 200, `${size}px`);
+  }
 });

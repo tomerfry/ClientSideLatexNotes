@@ -1,5 +1,5 @@
-/* The note being written, kept in localStorage so a reload loses nothing.
- * (A single draft for now; the notes library replaces this.) */
+/* The single draft that Lemma kept in localStorage before it had a library
+ * of notes. It is read once, to become the first note, and then dropped. */
 
 const KEY = 'lemma.draft';
 
@@ -12,12 +12,10 @@ export function loadDraft(storage = globalThis.localStorage) {
   }
 }
 
-/** Returns false when the browser refused to store it (full, or storage disabled). */
-export function saveDraft(text, storage = globalThis.localStorage) {
+export function dropDraft(storage = globalThis.localStorage) {
   try {
-    storage.setItem(KEY, JSON.stringify({ text, savedAt: Date.now() }));
-    return true;
+    storage.removeItem(KEY);
   } catch {
-    return false;
+    // Storage is switched off: there is nothing to drop.
   }
 }

@@ -170,6 +170,7 @@ export class Preview {
    * `cursor` the editor's cursor as a position in that text.
    */
   update(result, source, cursor = this.#cursor) {
+    this.#page.classList.remove('stale');
     this.#lastResult = result;
     this.#source = source;
     this.#math.setDefinitions(result.mathDefs);
@@ -465,6 +466,20 @@ export class Preview {
   /** True while formulas are still being typeset in the background. */
   get busy() {
     return this.#queue.length > 0;
+  }
+
+  /** Typeset every formula now, however long it takes: the note is about to be printed. */
+  typesetAll() {
+    clearTimeout(this.#timer);
+    if (this.#queue.length > 0) this.#typeset(Infinity);
+  }
+
+  /**
+   * What is shown is another note than the one being compiled: show that it
+   * is on its way out. The next update() shows the new one in full.
+   */
+  setStale(stale = true) {
+    this.#page.classList.toggle('stale', stale);
   }
 
   destroy() {
