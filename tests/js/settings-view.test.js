@@ -13,7 +13,7 @@ const def = (key) => SCHEMA.find((entry) => entry.key === key);
 
 test('settings are laid out by category and section, in the order of the schema', () => {
   const groups = groupSettings(SCHEMA);
-  assert.deepEqual(groups.map((group) => group.name), ['Appearance', 'Editor', 'Autocomplete', 'Keys', 'Preview', 'Document', 'Layout', 'Notes', 'Engine']);
+  assert.deepEqual(groups.map((group) => group.name), ['Appearance', 'Editor', 'Autocomplete', 'Keys', 'Preview', 'Document', 'Layout', 'Notes', 'Lessons', 'Engine']);
   assert.deepEqual(groups[0].sections.map((section) => section.name), ['Theme', 'Colours', 'Interface']);
   assert.equal(groups[0].sections[0].settings[0].key, 'appearance.theme');
   const all = groups.flatMap((group) => group.sections.flatMap((section) => section.settings));

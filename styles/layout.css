@@ -90,8 +90,9 @@
   .workspace > .splitter::after { inset: -6px 0; }
   .brand-tag { display: none; }
 }
-@media (max-width: 420px) { .brand-name { display: none; } }      /* the mark says it */
-@media (max-width: 380px) { #theme-menu { display: none; } }      /* it is in the settings as well */
+@media (max-width: 460px) { .brand-name { display: none; } }      /* the mark says it */
+@media (max-width: 420px) { #theme-menu { display: none; } }      /* it is in the settings as well */
+@media (max-width: 360px) { .brand { display: none; } }           /* a button is worth more than the mark */
 
 .segmented {
   display: inline-flex; gap: 2px; padding: 2px;

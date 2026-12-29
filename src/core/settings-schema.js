@@ -402,6 +402,20 @@ export const SCHEMA = [
     category: 'Notes', section: 'Keeping',
   },
 
+  /* ── Lessons ────────────────────────────────────────────── */
+  {
+    key: 'lessons.live', type: 'boolean', default: true,
+    label: 'Check as you type',
+    description: 'What a lesson asks for is ticked while you write. When off, your text is looked at when you ask: with the Check button of the lesson, or with the key of \u201cCompile now\u201d.',
+    category: 'Lessons', section: 'In a lesson',
+  },
+  {
+    key: 'lessons.drafts', type: 'boolean', default: true,
+    label: 'Keep what you wrote',
+    description: 'What you wrote in a lesson is there when you open the lesson again, in this browser. When off, a lesson opens as it came. Which lessons are solved is kept either way.',
+    category: 'Lessons', section: 'In a lesson',
+  },
+
   /* ── Engine ─────────────────────────────────────────────── */
   {
     key: 'engine.pyodideUrl', type: 'string', default: DEFAULT_PYODIDE_URL, check: runtimeUrlProblem,

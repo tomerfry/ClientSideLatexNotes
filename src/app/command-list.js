@@ -59,6 +59,17 @@ export const COMMANDS = Object.freeze([
   { id: 'notes.hebrew', title: 'Open the example in Hebrew', group: 'All notes', keys: [] },
   { id: 'notes.emptyTrash', title: 'Empty the trash\u2026', group: 'All notes', keys: [], words: 'delete forever' },
 
+  /* ── Lessons ────────────────────────────────────────────── */
+  { id: 'lessons.open', title: 'Show the lessons, or go back to the notes', group: 'Lessons', keys: ['Mod-Alt-l'], words: 'learn tutorial course exercises practice leave close' },
+  { id: 'lessons.continue', title: 'Go on with the lessons where you were', group: 'Lessons', keys: [], words: 'learn tutorial course resume continue begin start next' },
+  { id: 'palette.lessons', title: 'Go to a lesson\u2026', group: 'Lessons', keys: [], words: 'learn tutorial course chapter' },
+  { id: 'lessons.map', title: 'Show all the lessons', group: 'Lessons', keys: [], words: 'map overview chapters course list' },
+  { id: 'lesson.hint', title: 'Give a hint for this lesson', group: 'Lessons', keys: [], words: 'help clue stuck' },
+  { id: 'lesson.answer', title: 'Show or hide the answer of this lesson', group: 'Lessons', keys: [], words: 'solution reveal' },
+  { id: 'lesson.reset', title: 'Start this lesson over\u2026', group: 'Lessons', keys: [], words: 'reset again clear' },
+  { id: 'lesson.next', title: 'Open the next lesson', group: 'Lessons', keys: [], words: 'forward following' },
+  { id: 'lesson.previous', title: 'Open the lesson before this one', group: 'Lessons', keys: [], words: 'back previous' },
+
   /* ── The window ─────────────────────────────────────────── */
   { id: 'sidebar.toggle', title: 'Show or hide the sidebar', group: 'The window', keys: ['Mod-\\'], words: 'panel notes list toggle' },
   { id: 'view.editor', title: 'Show the source only', group: 'The window', keys: ['Mod-Alt-1'], words: 'editor only layout' },
