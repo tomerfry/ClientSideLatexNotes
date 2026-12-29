@@ -62,6 +62,8 @@ export function afterBackslash(doc, pos) {
 
 /* A closer is only added where it cannot glue itself to what follows. */
 const roomToPair = (next) => next === '' || /[\s)\]}.,;:!?]/.test(next);
+/* ...which for \( \[ \{ is also before what ends a formula or a cell, as for plain brackets. */
+const roomForEscaped = (next) => roomToPair(next) || next === '$' || next === '&' || next === '>';
 
 const insert = (pos, text, cursor) => ({ changes: { from: pos, insert: text }, range: EditorSelection.cursor(pos + cursor) });
 const stepOver = (pos, count = 1) => ({ range: EditorSelection.cursor(pos + count) });
@@ -87,13 +89,22 @@ function typedDollar(state, range) {
   return roomToPair(next) ? insert(pos, '$$', 1) : insert(pos, '$', 1);
 }
 
+/* A bracket typed after a backslash: \( \[ \{. Its closer is escaped as well,
+ * so this is settled here every time: left to the editor's own bracket
+ * closing, \{ would be closed by a bare }. */
 function typedOpener(state, range, ch) {
   const { doc } = state;
-  if (!range.empty || !afterBackslash(doc, range.head)) return null;
+  if (!afterBackslash(doc, range.from)) return null;
+  const closer = ESCAPED_CLOSERS[ch];
+  if (!range.empty) {
+    return {
+      changes: [{ from: range.from, insert: ch }, { from: range.to, insert: closer }],
+      range: EditorSelection.range(range.anchor + 1, range.head + 1),
+    };
+  }
   const pos = range.head;
   const next = doc.sliceString(pos, Math.min(doc.length, pos + 1));
-  if (!roomToPair(next) && next !== '$') return null;
-  return insert(pos, ch + ESCAPED_CLOSERS[ch], 1);
+  return roomForEscaped(next) ? insert(pos, ch + closer, 1) : insert(pos, ch, 1);
 }
 
 function typedCloser(state, range, ch) {

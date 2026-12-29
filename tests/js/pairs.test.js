@@ -94,7 +94,16 @@ test('\\( \\[ and \\{ get their closers', () => {
   assert.equal(type('$\\|$', '{'), '$\\{|\\}$');
   assert.equal(handled('|', '('), false, 'a plain bracket is left to the editor');
   assert.equal(handled('\\\\|', '['), false, 'so is \\\\[2pt]');
-  assert.equal(handled('\\|x', '('), false, 'and one typed in front of text');
+});
+
+test('an escaped bracket never gets a bare closer', () => {
+  // Left to the editor's own bracket closing, "\\{" in front of "&" became "\\{}&".
+  assert.equal(type('a \\|& b', '{'), 'a \\{|\\}& b');
+  assert.equal(type('x \\|> y', '['), 'x \\[|\\]> y');
+  assert.equal(type('\\|x', '('), '\\(|x', 'in front of text there is no room: only what was typed');
+  assert.equal(type('\\|\\alpha', '{'), '\\{|\\alpha');
+  assert.equal(handled('\\|x', '('), true, 'and the editor is not asked');
+  assert.equal(type('\\|set| of', '{'), '\\{|set|\\} of', 'a selection is wrapped');
 });
 
 test('typing \\) before \\) steps over it', () => {
