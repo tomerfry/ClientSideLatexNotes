@@ -7,12 +7,17 @@
 
 import { Transaction, nextDiagnostic } from '../vendor/codemirror/codemirror.js';
 import { mountAppearance } from './app/appearance.js';
+import { COMMANDS } from './app/command-list.js';
 import { createCommands } from './app/commands.js';
 import { LiveCompiler } from './app/compiler.js';
 import { dropDraft, loadDraft } from './app/draft.js';
+import {
+  commandsPage, createRecent, helpPage, notesPage, outlinePage, settingsPage, themesPage,
+} from './app/palette-pages.js';
 import { AUTO, THEMES } from './app/themes.js';
 import { createTransfer } from './app/transfer.js';
 import { h } from './core/dom.js';
+import { keepPresses } from './core/press.js';
 import { SCHEMA } from './core/settings-schema.js';
 import { Settings } from './core/settings.js';
 import { isolate } from './core/util.js';
@@ -27,6 +32,7 @@ import { icon } from './ui/icons.js';
 import { openMenu } from './ui/menu.js';
 import { createNotesPanel } from './ui/notes-panel.js';
 import { createOutlinePanel } from './ui/outline-panel.js';
+import { createPalette } from './ui/palette.js';
 import { openSettings } from './ui/settings-dialog.js';
 import { mountShell } from './ui/shell.js';
 import { mountSidebar } from './ui/sidebar.js';
@@ -211,11 +217,15 @@ export async function startApp(root) {
     },
   });
 
+  /* To a heading or a theorem of the note, in the source and in the preview. */
+  const goToEntry = (entry) => {
+    if (!shown) return;
+    editor.reveal(editor.mapPos(shown.snapshot.id, entry.pos));
+    preview.scrollToId(entry.id);
+  };
   const outline = createOutlinePanel({
     onJump: (entry) => {
-      if (!shown) return;
-      editor.reveal(editor.mapPos(shown.snapshot.id, entry.pos));
-      preview.scrollToId(entry.id);
+      goToEntry(entry);
       sidebar.chosen();
     },
   });
@@ -239,17 +249,20 @@ export async function startApp(root) {
     return true;
   };
 
+  let appKey = () => false;       // runs the command a key stands for: set where the commands are
   const editor = createEditor({
     parent: shell.editorPane,
     text: first.text,
     settings,
     dark: appearance.theme.dark,
+    onKey: (event) => appKey(event),
+    // The editor's commands have their keys from the same table, read the same way.
+    commandFor: (event) => {
+      const command = commands.target(event);
+      return command?.scope === 'editor' ? command.id : null;
+    },
     // Suggestions come from the engine; their formulas are typeset as the preview's are.
     completion: createCompletion({ engine, settings, renderMath: (tex, display) => preview.renderMath(tex, display) }),
-    keys: [
-      { key: 'Mod-Enter', run: compileNow, preventDefault: true },
-      { key: 'Mod-s', run: compileNow, preventDefault: true },
-    ],
     onChange: (update) => {
       compiler.changed();
       // What another tab wrote is in the library already: it came from there.
@@ -474,25 +487,105 @@ export async function startApp(root) {
     ],
   });
 
-  /* ── commands: what menus, buttons and keys run ─────────── */
-  commands.register({ id: 'note.new', title: 'New note', key: 'Mod-Alt-n', run: newNote });
-  commands.register({ id: 'note.duplicate', title: 'Duplicate this note', run: () => openNote(library.duplicate(current).id) });
-  commands.register({ id: 'note.download', title: 'Download this note (.tex)', run: () => transfer.downloadNote(current) });
-  commands.register({ id: 'note.print', title: 'Print, or save as PDF', key: 'Mod-p', run: printNote });
-  commands.register({ id: 'note.trash', title: 'Move this note to the trash', run: () => trashNote(current) });
-  commands.register({ id: 'notes.import', title: 'Import files\u2026', run: () => transfer.importFiles() });
-  commands.register({ id: 'notes.export', title: 'Download all notes (.zip)', run: transfer.exportAll });
-  commands.register({
-    id: 'notes.search', title: 'Search notes', key: 'Mod-Shift-f',
-    run: () => {
+  /* ── the palette: a field that finds a note, a command, a heading, a theme, a setting ── */
+  const showSettings = (focus = null) => openSettings({ settings, version: build.version, focus });
+  const pages = [
+    notesPage({ library, settings, current: () => current, open: (id) => openNote(id) }),
+    commandsPage({ commands, recent: createRecent({ storage }) }),
+    outlinePage({
+      outline: () => shown?.result.outline ?? [],
+      dir: () => shown?.result.dir ?? 'ltr',
+      // The line it is on now: the note may have been written in since it was compiled.
+      lineOf: (entry) => editor.view.state.doc.lineAt(Math.min(editor.mapPos(shown.snapshot.id, entry.pos), editor.view.state.doc.length)).number,
+      go: goToEntry,
+    }),
+    themesPage({ settings, appearance, prefersDark: () => globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true }),
+    settingsPage({ settings, open: showSettings }),
+  ];
+  pages.push(helpPage({ pages: () => pages, go: (id) => palette.open(id), hint: (id) => commands.hint(`palette.${id}`) }));
+  const palette = createPalette({ pages, back: 'commands' });
+
+  /* ── commands: what menus, buttons, keys and the palette run ──
+   * What there is to run, and the keys it comes with, is in src/app/command-list.js. Here each
+   * command of the application gets what it does; the editor's own are the editor's to do. */
+  const setMode = (mode) => () => settings.set('layout.mode', mode);
+  /* The source, where only the note is shown. */
+  const showSource = () => {
+    if (settings.get('layout.mode') === 'preview') settings.set('layout.mode', 'split');
+  };
+  /* A command of the source's, run from a menu or the palette: it needs the source to be there
+     (its key does not: that is a key only where the text is). */
+  const inSource = (id) => () => {
+    showSource();
+    editor.run(id);
+  };
+  /* The note `step` places on in the list, as the sidebar orders it; round the ends. */
+  const openBeside = (step) => {
+    const list = library.list({ sort: settings.get('notes.sort') });
+    const at = list.findIndex((note) => note.id === current);
+    if (list.length > 1) openNote(list[(at + step + list.length) % list.length].id);
+  };
+  const actions = {
+    'palette.commands': () => palette.toggle('commands'),
+    'palette.notes': () => palette.toggle('notes'),
+    'palette.outline': () => palette.toggle('outline'),
+    'palette.themes': () => palette.toggle('themes'),
+    'palette.settings': () => palette.toggle('settings'),
+    'notes.search': () => {
       sidebar.show('notes');
       notes.focusSearch();
     },
+    'outline.show': () => sidebar.show('outline', { focus: true }),
+    'focus.source': () => {
+      showSource();
+      editor.focus();
+    },
+    'note.next': () => openBeside(1),
+    'note.previous': () => openBeside(-1),
+    'note.new': newNote,
+    'note.duplicate': () => openNote(library.duplicate(current).id),
+    'note.download': () => transfer.downloadNote(current),
+    'note.print': printNote,
+    'note.trash': () => trashNote(current),
+    'compile.now': compileNow,
+    'notes.import': () => transfer.importFiles(),
+    'notes.export': transfer.exportAll,
+    'notes.welcome': () => openShipped(SHIPPED.welcome),
+    'notes.hebrew': () => openShipped(SHIPPED.hebrew),
+    'notes.emptyTrash': emptyTrash,
+    'sidebar.toggle': () => sidebar.setOpen(!sidebar.isOpen(), { focus: true }),
+    'view.editor': setMode('editor'),
+    'view.split': setMode('split'),
+    'view.preview': setMode('preview'),
+    'settings.open': () => showSettings(),
+    'settings.keys': () => showSettings('keys.bindings'),
+    'engine.restart': () => startEngine(),
+  };
+  /* The commands that cannot always run: not offered, and their keys do nothing, while they cannot. */
+  const possible = {
+    'notes.emptyTrash': () => library.trashed().length > 0,
+    'note.next': () => library.list().length > 1,
+    'note.previous': () => library.list().length > 1,
+  };
+  for (const command of COMMANDS) {
+    const run = command.scope === 'editor' ? inSource(command.id) : actions[command.id];
+    if (!run) throw new Error(`the command ${command.id} does nothing`);
+    commands.register({ ...command, run, enabled: possible[command.id] });
+  }
+  for (const id of Object.keys(actions)) if (!commands.get(id)) throw new Error(`${id} is not in the list of commands`);
+
+  /* The keys: what the commands came with, and what the settings say instead. */
+  const hinted = [];        // [element, what it does, the id of the command]: buttons that name their key
+  commands.onBindings(() => {
+    for (const [element, label, id] of hinted) element.title = commands.hint(id) ? `${label} (${commands.hint(id)})` : label;
   });
-  commands.register({ id: 'outline.show', title: 'Show the outline', key: 'Mod-Shift-o', run: () => sidebar.show('outline', { focus: true }) });
-  commands.register({ id: 'sidebar.toggle', title: 'Show or hide the sidebar', key: 'Mod-\\', run: () => sidebar.setOpen(!sidebar.isOpen(), { focus: true }) });
-  const showSettings = (focus = null) => openSettings({ settings, version: build.version, focus });
-  commands.register({ id: 'settings.open', title: 'Settings', key: 'Mod-,', run: () => showSettings() });
+  settings.watch('keys.bindings', (table) => commands.bind(table), { immediate: true });
+  /* A button that says which key does the same, whatever that key is just now. */
+  const withHint = (element, label, id) => {
+    hinted.push([element, label, id]);
+    element.title = commands.hint(id) ? `${label} (${commands.hint(id)})` : label;
+    return element;
+  };
 
   const entry = (id, name, extra = {}) => ({ label: commands.get(id).title, icon: name, hint: commands.hint(id), run: () => commands.run(id), ...extra });
   const noteMenu = h('button', { class: 'btn icon ghost', id: 'note-menu', type: 'button', title: 'This note', 'aria-label': 'This note' }, icon('more'));
@@ -519,20 +612,43 @@ export async function startApp(root) {
       { label: 'Colours, fonts, paper\u2026', icon: 'settings', run: () => showSettings('appearance.theme') },
     ], { align: 'end' });
   });
-  const settingsButton = h(
-    'button',
-    { class: 'btn icon ghost', id: 'open-settings', type: 'button', title: `Settings (${commands.hint('settings.open')})`, 'aria-label': 'Settings' },
-    icon('settings'),
+  const settingsButton = withHint(
+    h('button', { class: 'btn icon ghost', id: 'open-settings', type: 'button', 'aria-label': 'Settings' }, icon('settings')),
+    'Settings',
+    'settings.open',
   );
   settingsButton.addEventListener('click', () => showSettings());
-  shell.topbarActions.append(layoutSwitch(settings), themeMenu, settingsButton, noteMenu);
+  const paletteButton = withHint(
+    h('button', { class: 'btn icon ghost', id: 'open-palette', type: 'button', 'aria-label': 'Every command' }, icon('command')),
+    'Every command',
+    'palette.commands',
+  );
+  paletteButton.addEventListener('click', () => palette.open('commands'));
+  shell.topbarActions.append(layoutSwitch(settings), paletteButton, themeMenu, settingsButton, noteMenu);
 
+  appKey = (event) => {
+    if (event.defaultPrevented || event.isComposing) return false;      // not half of a composed character
+    // No command runs behind a question or a menu that waits for its answer. Its key is not the
+    // browser's there either (Ctrl+P would print the page behind the question), but the question
+    // hears it: the settings listen for a key to give to a command. The palette is the exception,
+    // for the keys that lead to its pages: the one that opened it closes it, another shows its own.
+    const over = document.querySelector('dialog[open], .menu');
+    const inPalette = over === palette.element;
+    const may = !over ? undefined : inPalette ? (command) => command.id.startsWith('palette.') : () => false;
+    if (!commands.handle(event, may) || (over && !inPalette)) return false;
+    event.stopPropagation();
+    return true;
+  };
+  // First of all, one press does one thing (core/press.js): what a held key repeats once it was
+  // taken, or once the focus has gone elsewhere, is nobody's.
+  keepPresses();
   // Before the editor sees the key: a command's key means the same wherever the focus is, and
-  // the editor reads a key by the character it makes, which Caps Lock changes.
+  // the editor reads a key by the character it makes, which Caps Lock changes. In the source,
+  // someone who edits with the keys of Vim or Emacs has those first: there the editor asks for
+  // the application's keys itself (onKey), once Vim or Emacs have had no use for the key.
   addEventListener('keydown', (event) => {
-    // Not half of a composed character, and not behind a question or a menu that waits for its answer.
-    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], .menu')) return;
-    if (commands.handle(event)) event.stopPropagation();
+    if (settings.get('editor.keymap') !== 'default' && editor.view.contentDOM.contains(event.target)) return;
+    appKey(event);
   }, true);
 
   /* ── files dropped on the window ────────────────────────── */
@@ -638,7 +754,7 @@ export async function startApp(root) {
   startEngine();
   openNote(current, { history: 'replace' });
 
-  const app = { settings, appearance, engine, editor, preview, compiler, shell, library, commands, sidebar, toasts, openNote };
+  const app = { settings, appearance, engine, editor, preview, compiler, shell, library, commands, palette, sidebar, toasts, openNote };
   globalThis.lemma = app;   // for the console, and for the browser tests
   return app;
 }

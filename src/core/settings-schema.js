@@ -12,6 +12,11 @@
  *                 why a file or pasted text may not make this change without the person
  *                 being asked ('' if it may): the setting decides what the page loads
  *   control       a control of its own in the dialog, where the type's would not do
+ *   found         (words) => whether a search for these words finds the setting by something
+ *                 that is not in its own text: the keys are found by the name of a command
+ *   describe      (value) => the value as a person reads it, where the type's way would not say it
+ *   mend          (value) => what is left of a stored value that `check` refuses (or undefined):
+ *                 for what another version of Lemma stored
  *   window        the setting describes this window, and is not taken from other tabs
  *
  * Categories and their sections appear in the dialog in the order they first
@@ -21,6 +26,7 @@
 import {
   AUTO, COLOR_TOKENS, DEFAULT_DARK, DEFAULT_LIGHT, DEFAULT_THEME, THEMES, accentProblem, colorProblem, colorTableProblem,
 } from '../app/themes.js';
+import { COMMANDS, bindingsProblem, commandFound, usableBindings } from '../app/command-list.js';
 import { DEFAULT_SHORTCUTS, shortcutProblem } from '../editor/shortcut-defaults.js';
 import { DEFAULT_PYODIDE_URL, runtimeUrlProblem } from '../engine/client.js';
 
@@ -144,11 +150,6 @@ export const SCHEMA = [
     label: 'Browser spell check', description: 'Let the browser underline misspelled words (it does not know LaTeX commands).', category: 'Editor', section: 'Typing',
   },
   {
-    key: 'editor.keymap', type: 'select', default: 'default',
-    options: [choice('default', 'Standard'), choice('vim', 'Vim'), choice('emacs', 'Emacs')],
-    label: 'Key bindings', description: 'Editing keys. Vim and Emacs emulation are loaded when first chosen.', category: 'Editor', section: 'Typing',
-  },
-  {
     key: 'editor.pairLeftRight', type: 'boolean', default: true,
     label: 'Pair \\left with \\right', description: 'Typing a delimiter after \\left also inserts its \\right: \\left( becomes \\left( \\right).', category: 'Editor', section: 'Typing',
   },
@@ -214,6 +215,25 @@ export const SCHEMA = [
   {
     key: 'completion.hover', type: 'boolean', default: true,
     label: 'Hover help', description: 'Explain the command, environment, label or citation under the pointer.', category: 'Autocomplete', section: 'Help',
+  },
+
+  /* ── Keys ───────────────────────────────────────────────── */
+  {
+    key: 'editor.keymap', type: 'select', default: 'default',
+    options: [choice('default', 'Standard'), choice('vim', 'Vim'), choice('emacs', 'Emacs')],
+    label: 'Editing keys', description: 'The keys the source is edited with. Vim and Emacs are loaded when first chosen. In the source their keys come first: a key that Vim or Emacs has a use for does not run a command there. The command is still run from the list of commands, and by its key anywhere else.',
+    category: 'Keys', section: 'The source',
+  },
+  {
+    key: 'keys.bindings', type: 'object', default: {}, control: 'keys', check: bindingsProblem, mend: usableBindings,
+    found: (words) => COMMANDS.some((command) => commandFound(command, words)),
+    describe: (table) => {
+      const changed = Object.keys(table).length;
+      return changed === 0 ? 'the keys each command came with' : `other keys for ${changed} ${changed === 1 ? 'command' : 'commands'}`;
+    },
+    label: 'Keys of the commands',
+    description: 'Every command, with the keys that run it. Give a command another key and it is taken from the command that had it. A few keys are the browser\u2019s own and never reach the page: those for a new tab, a new window, and closing one.',
+    category: 'Keys', section: 'Commands',
   },
 
   /* ── Preview ────────────────────────────────────────────── */

@@ -13,12 +13,13 @@
 
 import {
   Compartment, EditorSelection, EditorState, EditorView, Prec, Transaction, bracketMatching, closeBrackets, closeBracketsKeymap,
-  crosshairCursor, defaultKeymap, drawSelection, dropCursor, foldGutter, foldKeymap, highlightActiveLine,
-  highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars, history, historyKeymap,
-  indentOnInput, indentUnit, indentWithTab, keymap, lineNumbers, lintGutter, lintKeymap, placeholder,
-  rectangularSelection, scrollPastEnd, search, searchKeymap, setDiagnostics,
+  crosshairCursor, drawSelection, dropCursor, foldGutter, highlightActiveLine,
+  highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars, history,
+  indentOnInput, indentUnit, keymap, lineNumbers, lintGutter, placeholder,
+  rectangularSelection, scrollPastEnd, search, setDiagnostics,
 } from '../../vendor/codemirror/codemirror.js';
 import { h } from '../core/dom.js';
+import { EDITOR_COMMANDS, fieldKeys } from './commands.js';
 import { lineDirection } from './direction.js';
 import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
@@ -89,10 +90,16 @@ function diagnosticNode(diagnostic) {
 
 /**
  * `completion`: what createCompletion() returns (completion.js), or null for
- * an editor without suggestions.
+ * an editor without suggestions. `onKey(event)` is asked about every key
+ * pressed in the text, after Vim or Emacs have had it and before the editor's
+ * own keys: true means that it was dealt with. `commandFor(event)` is then
+ * asked which of the editor's commands the key stands for: its id (commands.js)
+ * or null. That is the table of keys speaking, so the editor's commands and
+ * the application's are found by one reading of the keyboard.
  */
 export function createEditor({
-  parent, text = '', settings, keys: extraKeys = [], completion = null, dark: startsDark = true, onChange = () => {}, onCursor = () => {},
+  parent, text = '', settings, keys: extraKeys = [], completion = null, dark: startsDark = true,
+  onChange = () => {}, onCursor = () => {}, onKey = () => false, commandFor = () => null,
 }) {
   const compartments = Object.fromEntries(Object.keys(OPTIONS).map((key) => [key, new Compartment()]));
   const combined = COMBINED.map((piece) => ({ ...piece, compartment: new Compartment() }));
@@ -101,6 +108,21 @@ export function createEditor({
   const dark = new Compartment();
   let keymapExtension = [];
   let isDark = Boolean(startsDark);
+  let view = null;
+
+  /*
+   * Run the command of the editor's that a pressed key stands for. True if it was such a key,
+   * whether or not the command found something to do: the key is the command's alone, and does
+   * not go on to what the editor or the browser had on it. In the search panel only the keys of
+   * finding are keys.
+   */
+  const commandKey = (event, inPanel = false) => {
+    const id = commandFor(event);
+    const command = id !== null && Object.hasOwn(EDITOR_COMMANDS, id) ? EDITOR_COMMANDS[id] : null;
+    if (!command || (inPanel && !command.panel)) return false;
+    command.run(view);
+    return true;
+  };
 
   /* Changes made since each snapshot that is still in use. */
   const tracked = new Map();
@@ -116,6 +138,9 @@ export function createEditor({
 
   const extensions = () => [
     keys.of(keymapExtension),
+    // Next after the keys of Vim or Emacs, and before any that CodeMirror has: the application's
+    // commands, then the editor's.
+    EditorView.domEventHandlers({ keydown: (event) => onKey(event) || commandKey(event) }),
     Prec.high(keymap.of(extraKeys)),
     ...Object.entries(OPTIONS).map(([key, build]) => compartments[key].of(build(settings.get(key)))),
     ...combined.map((piece) => piece.compartment.of(piece.build(get))),
@@ -134,13 +159,27 @@ export function createEditor({
     search({ top: true }),
     placeholder('Write LaTeX here \u2014 the preview follows as you type.'),
     EditorView.contentAttributes.of({ 'aria-label': 'LaTeX source', autocapitalize: 'off', autocorrect: 'off' }),
-    keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...lintKeymap, indentWithTab]),
+    // The keys every text field has, and Tab. Those of the commands are not CodeMirror's to read (commandKey).
+    keymap.of(fieldKeys()),
     dark.of(EditorView.darkTheme.of(isDark)),
     editorTheme,
     listener,
   ];
 
-  const view = new EditorView({ parent, state: EditorState.create({ doc: text, extensions: extensions() }) });
+  view = new EditorView({ parent, state: EditorState.create({ doc: text, extensions: extensions() }) });
+  // In the search panel the keys of finding are keys as well: before the panel hears of one.
+  view.dom.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || view.contentDOM.contains(event.target) || !event.target.closest?.('.cm-search')) return;
+    if (!commandKey(event, true)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  // The panel takes what its fields say when a key is released or a field is left. What got into
+  // a field some other way (pasted with the mouse, dropped, dictated) is taken as it arrives, so
+  // that a key of finding finds what the field shows.
+  view.dom.addEventListener('input', (event) => {
+    if (event.target.closest?.('.cm-search')) event.target.dispatchEvent(new Event('change'));
+  });
 
   const applyVariable = (key) => {
     const [name, format] = CSS_VARIABLES[key];
@@ -239,6 +278,20 @@ export function createEditor({
 
     focus() {
       view.focus();
+    },
+
+    /** Whether the cursor is in the source (or in a panel of the editor's, such as its search). */
+    get hasFocus() {
+      return view.dom.contains(view.root.activeElement);
+    },
+
+    /** Run one of the editor's commands (commands.js), as its key would. Returns false if there is none of that id. */
+    run(id) {
+      const command = EDITOR_COMMANDS[id];
+      if (!command) return false;
+      if (!this.hasFocus) view.focus();
+      command.run(view);
+      return true;
     },
 
     /** The current text, and an id under which later edits are remembered. */

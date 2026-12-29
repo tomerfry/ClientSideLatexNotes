@@ -43,6 +43,24 @@ export function coerce(def, value) {
   return valid === undefined || def.check?.(valid) ? undefined : valid;
 }
 
+/**
+ * What a value that was stored comes to. As coerce(), but a setting may say
+ * what is left of a value that this version refuses (`def.mend`): a table
+ * that another version wrote keeps the rows that still mean something,
+ * instead of being lost for one that does not.
+ */
+function stored(def, value) {
+  const valid = coerce(def, value);
+  if (valid !== undefined || !def.mend) return valid;
+  let mended;
+  try {
+    mended = def.mend(value);
+  } catch {
+    return undefined;
+  }
+  return mended === undefined ? undefined : coerce(def, mended);
+}
+
 /** Why `value` cannot be a value of `def` ('' if it can). */
 export function problemWith(def, value) {
   const valid = shape(def, value);
@@ -302,11 +320,11 @@ export class Settings {
     // With no storage there is nothing to take; and while storage refuses what this tab writes,
     // what it holds is older than what is set here.
     if (!this.#storage || !this.#kept) return [];
-    const stored = this.#read();
+    const kept = this.#read();
     const changed = [];
     for (const [key, def] of this.#defs) {
       if (def.window) continue;
-      const valid = key in stored ? coerce(def, stored[key]) : undefined;
+      const valid = key in kept ? stored(def, kept[key]) : undefined;
       const after = valid === undefined ? def.default : valid;
       const before = this.get(key);
       if (same(before, after)) continue;
@@ -314,7 +332,7 @@ export class Settings {
       else this.#values.set(key, after);
       changed.push([key, after, before]);
     }
-    this.#foreign = Object.fromEntries(Object.entries(stored).filter(([key]) => !this.#defs.has(key)));
+    this.#foreign = Object.fromEntries(Object.entries(kept).filter(([key]) => !this.#defs.has(key)));
     for (const [key, after, before] of changed) this.#events.emit('change', key, after, before);
     return changed.map(([key]) => key);
   }
@@ -336,7 +354,7 @@ export class Settings {
         this.#foreign[key] = value;
         continue;
       }
-      const valid = coerce(def, value);
+      const valid = stored(def, value);
       if (valid !== undefined && !same(valid, def.default)) this.#values.set(key, valid);
     }
   }

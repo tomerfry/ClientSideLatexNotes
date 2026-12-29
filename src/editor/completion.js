@@ -22,6 +22,7 @@ import {
 } from '../../vendor/codemirror/codemirror.js';
 import { h } from '../core/dom.js';
 import { SUPERSEDED } from '../engine/client.js';
+import { unbound } from './commands.js';
 import { environmentTokens, orphanEnd, pairTokens, standsWith, surePartner } from './environments.js';
 import { escapedAt, groupsClosed } from './latex-language.js';
 import { hasFields, insertTemplate, nextField, prevField } from './snippets.js';
@@ -618,7 +619,9 @@ export function createCompletion({ engine, settings, renderMath = () => null }) 
   const keys = () => {
     const acceptKey = settings.get('completion.acceptKey');
     const active = (view) => completionStatus(view.state) === 'active';
-    const bindings = completionKeymap.filter((binding) => binding.key !== 'Enter');
+    // Without Enter, which is written out below, and without the key that asks for the list:
+    // that one is a command, and has its key from the table of keys.
+    const bindings = unbound(completionKeymap).filter((binding) => binding.key !== 'Enter');
     if (acceptKey !== 'tab') {
       bindings.push({
         key: 'Enter',

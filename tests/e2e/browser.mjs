@@ -8,7 +8,9 @@
  * kept, found, thrown away, exported and imported, two tabs do not undo each
  * other, a reload loses nothing, every setting can be changed, searched
  * for, put back and carried to another browser, the theme first of all, and
- * Emacs and Vim edit the source with their own keys.
+ * the palette finds a command, a note, a heading or a theme by a few letters,
+ * a command can be given another key, and Emacs and Vim edit the source
+ * with their own keys.
  *
  * The run is self-contained: the Python runtime comes from the `pyodide`
  * package installed next to this file instead of the CDN, and the test fails
@@ -1193,7 +1195,7 @@ try {
     assert.equal(await tab.evaluate(() => document.activeElement.classList.contains('settings-search')), true, 'ready to search');
     const all = await app((lemma) => lemma.settings.schema.map((def) => def.key));
     assert.deepEqual(await shown(), all, 'a row for every setting, in the order of the schema');
-    assert.deepEqual(await tab.locator('.settings-cat > span:first-child').allInnerTexts(), ['Appearance', 'Editor', 'Autocomplete', 'Preview', 'Document', 'Layout', 'Notes', 'Engine']);
+    assert.deepEqual(await tab.locator('.settings-cat > span:first-child').allInnerTexts(), ['Appearance', 'Editor', 'Autocomplete', 'Keys', 'Preview', 'Document', 'Layout', 'Notes', 'Engine']);
     assert.equal(await tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), 'Appearance');
     // Every control has a name: its label, or one of its own.
     const unnamed = await dialog.locator('input:not([type="hidden"]), select, textarea, button').evaluateAll((controls) => controls
@@ -1203,9 +1205,37 @@ try {
     await picture2(tab, 'settings');
 
     await tab.keyboard.type('trash');
-    assert.deepEqual(await shown(), ['notes.trashDays']);
+    // The setting that has the word, and the keys of the commands that have it: those, and not every row there is.
+    assert.deepEqual(await shown(), ['keys.bindings', 'notes.trashDays']);
+    assert.deepEqual(await tab.locator('.keys-row').evaluateAll((rows) => rows.map((element) => element.dataset.command)), ['note.trash', 'notes.emptyTrash']);
+    assert.equal(await tab.locator('.keys-some').isVisible(), true);
     assert.equal(await tab.locator('.setting[data-key="notes.trashDays"] mark').first().innerText(), 'trash');
-    assert.deepEqual(await tab.locator('.settings-cat:not(:disabled) > span:first-child').allInnerTexts(), ['Notes']);
+    assert.deepEqual(await tab.locator('.settings-cat:not(:disabled) > span:first-child').allInnerTexts(), ['Keys', 'Notes']);
+    // A word that the explanation of the keys has as well ("a new tab") is the name of a command all the same: those commands.
+    await tab.locator('.settings-search').fill('new');
+    assert.ok((await shown()).includes('keys.bindings'));
+    const called = await tab.locator('.keys-row').evaluateAll((rows) => rows.map((element) => element.dataset.command));
+    assert.deepEqual(called, ['note.new'], 'the command called new, and not every command');
+    assert.equal(await tab.locator('.keys-some').isVisible(), true);
+    // With a word that says what the setting is called, it is the same answer: the keys of "new".
+    const rowsFor = async (typed) => {
+      await tab.locator('.settings-search').fill(typed);
+      return tab.locator('.keys-row').evaluateAll((rows) => rows.map((element) => element.dataset.command));
+    };
+    assert.deepEqual(await rowsFor('keys new'), ['note.new']);
+    assert.deepEqual(await shown(), ['keys.bindings']);
+    assert.deepEqual(await rowsFor('command new'), ['note.new']);
+    assert.deepEqual(await rowsFor('keys fold'), ['editor.fold', 'editor.unfold', 'editor.foldAll', 'editor.unfoldAll']);
+    assert.deepEqual(await shown(), ['keys.bindings']);
+    // A word that only the explanation has, and no command, finds the setting as it is: with every row.
+    assert.equal((await rowsFor('browser')).length, await app((lemma) => lemma.commands.list().length));
+    assert.ok((await shown()).includes('keys.bindings'));
+    assert.equal(await tab.locator('.keys-some').isVisible(), false);
+    // Looked for by what it is called, the setting is shown whole. (The one before it speaks of keys and commands too.)
+    await tab.locator('.settings-search').fill('keys of the commands');
+    assert.deepEqual(await shown(), ['editor.keymap', 'keys.bindings']);
+    assert.equal(await tab.locator('.keys-row').count(), await app((lemma) => lemma.commands.list().length));
+    assert.equal(await tab.locator('.keys-some').isVisible(), false);
     await tab.locator('.settings-search').fill('no such thing');
     assert.deepEqual(await shown(), []);
     assert.match(await tab.locator('.settings-main .panel-empty').innerText(), /No setting has \u201cno such thing\u201d/);
@@ -1214,6 +1244,7 @@ try {
     assert.equal(await tab.locator('.settings-search').inputValue(), '');
     assert.equal(await dialog.count(), 1);
     assert.equal((await shown()).length, all.length);
+    assert.equal(await tab.locator('.keys-row').count(), await app((lemma) => lemma.commands.list().length), 'and every command has its row again');
 
     // A category is a place in the list: its button goes there, and scrolling there marks it.
     await tab.locator('.settings-cat', { hasText: 'Preview' }).click();
@@ -1780,7 +1811,7 @@ try {
     assert.deepEqual(file.settings, { 'editor.fontSize': 20, 'engine.pyodideUrl': runtime });
 
     const give = async (name, content) => {
-      const [chooser] = await Promise.all([tab.waitForEvent('filechooser'), tab.getByRole('button', { name: 'Import' }).click()]);
+      const [chooser] = await Promise.all([tab.waitForEvent('filechooser'), tab.getByRole('button', { name: 'Import\u2026', exact: true }).click()]);   // not the key of the command "Import files…"
       await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(content) });
     };
     // A file sets what it names and nothing else: one that holds a theme changes the theme.
@@ -1892,6 +1923,17 @@ try {
 
   await step('on a narrow screen the settings fill it, and nothing spills sideways', async () => {
     const { visitor, tab, openSettings } = await visit({ width: 390, height: 800 });
+    // The palette first: as wide as the screen lets it be, with what is in it inside it.
+    await tab.locator('#open-palette').click();
+    await tab.locator('dialog.palette[open]').waitFor({ timeout: STEP_TIMEOUT });
+    const palette = await tab.locator('dialog.palette').boundingBox();
+    assert.ok(palette.x >= 0 && palette.x + palette.width <= 390, JSON.stringify(palette));
+    for (const selector of ['.palette-field', '.palette-list', '.palette-foot']) {
+      const [scroll, client] = await tab.locator(selector).evaluate((element) => [element.scrollWidth, element.clientWidth]);
+      assert.ok(scroll <= client, `${selector} is ${scroll} wide in ${client}`);
+    }
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('dialog.palette').count(), (count) => count === 0, 'the palette to close');
     await openSettings();
     const box = await tab.locator('dialog.settings').boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 800]);
@@ -2494,6 +2536,923 @@ try {
     await until(() => sheet.locator('.wide').count(), (count) => count === 0, 'the paragraph to be left alone where its line is long enough');
     await tab.setViewportSize({ width: 390, height: 800 });
     await until(() => sheet.locator('p[dir="rtl"].wide').count(), (count) => count === 1, 'and to be scrolled by itself again on the narrow one');
+    await visitor.close();
+  });
+
+  /* ── the palette, and the keys of the commands ── */
+  const paletteOf = (tab) => ({
+    open: tab.locator('dialog.palette[open]'),
+    field: tab.locator('.palette-input'),
+    labels: () => tab.locator('.palette-item .palette-label').allTextContents(),
+    active: () => tab.locator('.palette-item[aria-selected="true"] .palette-label').textContent(),
+    closed: () => until(() => tab.locator('dialog.palette').count(), (count) => count === 0, 'the palette to close'),
+  });
+  const inSource = (tab) => tab.evaluate(() => document.activeElement.closest('.cm-editor') !== null);
+  const writeSource = (tab, source, at) => tab.evaluate(([doc, pos]) => {
+    const { view } = globalThis.lemma.editor;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: pos } });
+    view.focus();
+  }, [source, at]);
+  /* A key as one keyboard or another sends it, to a tab of its own: what the key says, where it
+     is, and the number Windows has for it. Held, it is sent again without having come up. */
+  const ALT = 1;
+  const keyboardOf = async (tab) => {
+    const line = await tab.context().newCDPSession(tab);
+    const send = (type, { key, code, keyCode, modifiers = 0 }, more = {}) => line.send('Input.dispatchKeyEvent', {
+      type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers, ...more,
+    });
+    return {
+      down: (event) => send('rawKeyDown', event),
+      again: (event) => send('rawKeyDown', event, { autoRepeat: true }),
+      up: (event) => send('keyUp', event),
+      async press(event) {
+        await send('rawKeyDown', event);
+        await send('keyUp', event);
+      },
+    };
+  };
+  /* What became of each key that went down in a tab: the page's, or left to the browser. It is
+     asked when everything on the page has heard the key. */
+  const watchKeys = async (tab) => {
+    await tab.evaluate(() => {
+      globalThis.heard = [];
+      addEventListener('keydown', (event) => {
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
+        setTimeout(() => globalThis.heard.push(`${event.key}: ${event.defaultPrevented ? 'the page\u2019s' : 'the browser\u2019s'}`), 0);
+      }, true);
+    });
+    return async () => {
+      await tab.waitForTimeout(60);
+      return tab.evaluate(() => globalThis.heard.splice(0));
+    };
+  };
+
+  await step('the palette finds a command by a few letters and runs it; its keys open it, turn its page and close it', async () => {
+    const { visitor, tab, app } = await visit();
+    const palette = paletteOf(tab);
+    await tab.locator('.cm-content').click();
+    await tab.keyboard.press('Control+Shift+P');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await palette.field.inputValue(), '>');
+    assert.equal(await tab.evaluate(() => document.activeElement.classList.contains('palette-input')), true);
+    // Every command that can run but the one that opened the list, under its group, with its key beside it.
+    const there = await app((lemma) => lemma.commands.list().filter((command) => command.enabled?.() !== false).length);
+    assert.equal((await palette.labels()).length, there - 1);
+    assert.deepEqual(await tab.locator('.palette-heading').allTextContents(), ['Go to', 'This note', 'All notes', 'The window', 'Editing', 'Finding', 'Folding']);
+    assert.equal(await tab.locator('.palette-item', { hasText: 'Print, or save as PDF' }).locator('kbd').innerText(), 'Ctrl+P');
+    assert.equal(await tab.locator('.palette-item', { hasText: 'Empty the trash' }).count(), 0, 'there is nothing in the trash to empty');
+    // The field is what the keys go to; it says which option is the active one.
+    assert.equal(await palette.field.getAttribute('aria-activedescendant'), await tab.locator('.palette-item[aria-selected="true"]').getAttribute('id'));
+    assert.equal(await tab.locator('.palette-item[aria-selected="true"]').count(), 1);
+    await picture2(tab, 'palette');
+
+    // A few letters: the commands that have them, the best first, the letters marked.
+    await tab.keyboard.type('new note');
+    assert.equal(await palette.active(), 'New note');
+    assert.equal((await tab.locator('.palette-item[aria-selected="true"] mark').allTextContents()).join(''), 'Newnote');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await until(() => tab.locator('.note-row').count(), (count) => count === 2, 'the new note');
+    assert.equal(await inSource(tab), true, 'the focus is in the new note');
+    await tab.keyboard.type('alpha');
+
+    // What was run last comes first the next time. The arrows go round, and the pointer chooses by going somewhere.
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.deepEqual([await tab.locator('.palette-heading').first().textContent(), await palette.active()], ['Used lately', 'New note']);
+    await tab.keyboard.press('ArrowUp');
+    assert.equal(await palette.active(), 'Unfold everything');
+    await tab.keyboard.press('ArrowDown');
+    assert.equal(await palette.active(), 'New note');
+    await tab.locator('.palette-item', { hasText: 'Search notes' }).hover();
+    assert.equal(await palette.active(), 'Search notes');
+
+    // A command of the editor runs in the source, where the cursor is.
+    await palette.field.fill('>comment');
+    assert.equal(await palette.active(), 'Comment the lines out, or in again');
+    await tab.keyboard.press('Enter');
+    await until(() => app((lemma) => lemma.editor.text), (text) => text === '% alpha', 'the line to be commented out');
+    assert.equal(await inSource(tab), true);
+
+    // The key of another page turns to it; the key of the page that is shown closes the palette.
+    await tab.keyboard.press('Control+o');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await palette.field.inputValue(), '');
+    await tab.keyboard.press('Control+Shift+P');
+    assert.equal(await palette.field.inputValue(), '>');
+    await tab.keyboard.press('Control+Shift+P');
+    await palette.closed();
+    assert.equal(await inSource(tab), true, 'and the focus is where it was');
+    // No other command runs behind it.
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Control+Alt+n');
+    assert.equal(await tab.locator('.note-row').count(), 2, 'no note was made behind the palette');
+    // A click beside it closes it, and so does Escape. The button in the top bar opens it, and names the key.
+    await tab.mouse.click(8, 400);
+    await palette.closed();
+    assert.equal(await tab.locator('#open-palette').getAttribute('title'), 'Every command (Ctrl+Shift+P)');
+    await tab.locator('#open-palette').click();
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('zzzz');
+    assert.equal(await tab.locator('.palette-empty').innerText(), 'No command is called that.');
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    await visitor.close();
+  });
+
+  await step('the palette leads to a note and to a heading, and shows a theme before it is chosen', async () => {
+    const { visitor, tab, app, root, setting } = await visit();
+    const palette = paletteOf(tab);
+    const theme = () => root((element) => element.dataset.theme);
+    await tab.waitForFunction(() => document.querySelector('#status-timing').textContent.trim() !== '', null, { timeout: BOOT_TIMEOUT });   // the note is compiled
+    await tab.locator('.cm-content').click();
+
+    // The headings of this note, as it has them; one is found by its letters, and chosen.
+    await tab.keyboard.press('Control+Alt+o');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await palette.field.inputValue(), '@');
+    const headings = await palette.labels();
+    assert.deepEqual(headings.slice(0, 2), ['1 Mathematics', '2 Theorems and proofs']);
+    const depth = (name) => tab.locator('.palette-item', { hasText: name }).evaluate((item) => getComputedStyle(item).paddingLeft);
+    assert.ok(parseFloat(await depth('Theorem 1 (Euclid)')) > parseFloat(await depth('2 Theorems and proofs')), 'a theorem stands under its heading');
+    await tab.keyboard.type('euclid');
+    assert.deepEqual(await palette.labels(), ['Theorem 1 (Euclid)']);
+    const line = Number((await tab.locator('.palette-detail').innerText()).replace('line ', ''));
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    const cursorLine = () => app((lemma) => {
+      const at = lemma.editor.view.state.doc.lineAt(lemma.editor.cursor);
+      return [at.number, at.text];
+    });
+    assert.deepEqual(await cursorLine(), [line, '\\begin{theorem}[Euclid]\\label{thm:euclid}']);
+    assert.equal(await inSource(tab), true);
+
+    // A note, by its name and by what is written in it.
+    await app((lemma) => { lemma.library.create({ text: 'An ideal is a kernel.', name: 'Ring theory' }); });
+    await tab.keyboard.press('Control+o');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.deepEqual(await palette.labels(), ['Ring theory', 'Welcome to Lemma']);
+    assert.equal(await tab.locator('.palette-item', { hasText: 'Welcome to Lemma' }).locator('.palette-detail').innerText(), 'open now');
+    await tab.keyboard.type('rng');
+    assert.deepEqual(await palette.labels(), ['Ring theory']);
+    await palette.field.fill('kernel');
+    assert.deepEqual(await palette.labels(), ['Ring theory']);
+    assert.equal(await tab.locator('.palette-detail').innerText(), 'An ideal is a kernel.');
+    await tab.keyboard.press('Enter');
+    await until(() => app((lemma) => lemma.editor.text), (text) => text === 'An ideal is a kernel.', 'the note to open');
+    assert.equal(await inSource(tab), true);
+
+    // A theme is shown when the list comes to it, and is gone again when the palette is left without choosing.
+    const was = await theme();
+    await tab.keyboard.press('Control+Alt+t');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await tab.locator('.palette-name').innerText(), 'Theme');
+    assert.equal(await palette.field.inputValue(), '');
+    assert.equal(await palette.active(), 'Chalkboard', 'the list begins on the theme that is set');
+    await tab.keyboard.type('mono');
+    await until(theme, (id) => id === 'monokai', 'Monokai to be shown');
+    assert.equal(await setting('appearance.theme'), 'chalkboard', 'shown, and not set');
+    await picture2(tab, 'palette-theme');
+    // Where nothing is found, nothing is shown: the field says so to those who do not see the list.
+    await tab.keyboard.type('zz');
+    assert.equal(await theme(), was);
+    assert.deepEqual([await palette.field.getAttribute('aria-expanded'), await palette.field.getAttribute('aria-activedescendant')], ['false', null]);
+    await tab.keyboard.press('Backspace');
+    await tab.keyboard.press('Backspace');
+    await until(theme, (id) => id === 'monokai', 'Monokai to be shown again');
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    assert.equal(await theme(), was);
+    await tab.keyboard.press('Control+Alt+t');
+    await tab.keyboard.type('mono');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    assert.deepEqual([await setting('appearance.theme'), await theme()], ['monokai', 'monokai']);
+
+    // Backspace in the empty field of such a page leads back to the commands; ? says what can be typed.
+    await tab.keyboard.press('Control+Alt+t');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('ArrowDown');
+    await tab.keyboard.press('Backspace');
+    assert.equal(await palette.field.inputValue(), '>');
+    assert.equal(await tab.locator('.palette-name').isVisible(), false);
+    assert.equal(await theme(), 'monokai', 'the theme that was only looked at is gone with its page');
+    await palette.field.fill('?');
+    assert.deepEqual(await palette.labels(), ['Notes', 'Commands', 'Headings of this note', 'Theme', 'Setting']);
+    await tab.locator('.palette-item', { hasText: 'Setting' }).click();
+    assert.equal(await tab.locator('.palette-name').innerText(), 'Setting');
+    // A setting is found by its name, and the settings open at it.
+    await tab.keyboard.type('line numbers');
+    assert.match(await tab.locator('.palette-item[aria-selected="true"]').innerText(), /^Line numbers\s+Editor \u00b7 on$/);
+    await tab.keyboard.press('Enter');
+    await tab.locator('dialog.settings[open]').waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await tab.locator('dialog.palette').count(), 0);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.setting')?.dataset.key), 'editor.lineNumbers');
+    await visitor.close();
+  });
+
+  await step('a command is given another key: taken from the one that had it, said, undone, and put back', async () => {
+    const { visitor, tab, app, setting, closeSettings } = await visit();
+    const palette = paletteOf(tab);
+    const keysRow = (id) => tab.locator(`.keys-row[data-command="${id}"]`);
+    const chips = (id) => keysRow(id).locator('.keys-chip kbd').allInnerTexts();
+    const listed = () => tab.locator('.keys-row').evaluateAll((rows) => rows.map((row) => row.dataset.command));
+    const said = () => tab.locator('.settings-notice-text').innerText();
+    const filter = tab.locator('.keys-filter');
+    const openKeys = async () => {
+      await tab.keyboard.press('F1');
+      await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+      await tab.keyboard.type('change the keys');
+      await tab.keyboard.press('Enter');
+      await tab.locator('dialog.settings[open] .keys-row').first().waitFor({ timeout: STEP_TIMEOUT });
+    };
+    await tab.locator('.cm-content').click();
+    await openKeys();
+    assert.equal(await tab.evaluate(() => document.activeElement.classList.contains('keys-filter')), true, 'ready to look for a command');
+    assert.equal((await listed()).length, await app((lemma) => lemma.commands.list().length), 'a row for every command');
+    assert.deepEqual(await chips('compile.now'), ['Ctrl+Enter', 'Ctrl+S']);
+    assert.equal(await tab.locator('.keys-row[data-changed]').count(), 0);
+    assert.equal(await keysRow('note.duplicate').locator('.keys-nokey').innerText(), 'no key');
+    const unnamed = await tab.locator('.keys').locator('input, button').evaluateAll((controls) => controls
+      .filter((control) => !(control.getAttribute('aria-label') || control.textContent.trim()))
+      .map((control) => control.outerHTML.slice(0, 80)));
+    assert.deepEqual(unnamed, [], 'every control says what it is');
+    // By a word of its name, or by a key.
+    await tab.keyboard.type('print');
+    assert.deepEqual(await listed(), ['note.print']);
+    await filter.fill('ctrl+enter');
+    assert.deepEqual(await listed(), ['compile.now']);
+    await filter.fill('print');
+
+    // Listening for a key: one that types is refused with its reason, and the listening goes on.
+    const add = keysRow('note.print').locator('.keys-add');
+    await add.click();
+    assert.equal(await add.getAttribute('aria-pressed'), 'true');
+    await tab.keyboard.press('p');
+    assert.match(await keysRow('note.print').locator('.keys-status').innerText(), /^P: a key that types cannot be a command\u2019s/);
+    // One that another command has is taken from it: said in the dialog, with the way back.
+    await tab.keyboard.press('Control+s');
+    await until(() => chips('note.print'), (keys) => keys.join(' ') === 'Ctrl+P Ctrl+S', 'the key to be given');
+    assert.equal(await said(), 'Ctrl+S runs \u201cPrint, or save as PDF\u201d now. It was a key of \u201cCompile now\u201d.');
+    assert.deepEqual(await setting('keys.bindings'), { 'compile.now': 'Mod-Enter', 'note.print': 'Mod-p Mod-s' });
+    assert.equal(await keysRow('note.print').getAttribute('data-changed'), '');
+    assert.equal(await tab.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Give \u201cPrint, or save as PDF\u201d a key');
+    await picture2(tab, 'settings-keys');
+    await tab.locator('.settings-notice').getByRole('button', { name: 'Undo' }).click();
+    assert.deepEqual(await setting('keys.bindings'), {});
+    assert.deepEqual(await chips('note.print'), ['Ctrl+P']);
+    // Escape ends the listening, and not the settings.
+    await add.click();
+    await tab.keyboard.press('Escape');
+    assert.equal(await add.getAttribute('aria-pressed'), 'false');
+    assert.equal(await tab.locator('dialog.settings[open]').count(), 1);
+    // A key the command has already, and a key with no name: each is said, to the eye and to a screen reader, and the listening goes on.
+    const board = await keyboardOf(tab);
+    const status = () => keysRow('note.print').locator('.keys-status').innerText();
+    await add.click();
+    await tab.keyboard.press('Control+p');
+    assert.match(await status(), /^Ctrl\+P is a key of \u201cPrint, or save as PDF\u201d already\./);
+    await board.press({ key: 'Unidentified', code: '', keyCode: 255 });
+    assert.match(await status(), /^That key has no name on this keyboard that a command could go by\./);
+    assert.match(await tab.locator('.keys > .spoken').textContent(), /^That key has no name/);
+    assert.equal(await add.getAttribute('aria-pressed'), 'true');
+    // Undo takes back what the change did to the table, and leaves the row that another tab wrote meanwhile.
+    await tab.keyboard.press('Control+s');
+    await until(() => chips('note.print'), (keys) => keys.join(' ') === 'Ctrl+P Ctrl+S', 'the key to be given again');
+    await tab.evaluate(() => {
+      const { settings } = globalThis.lemma;
+      settings.set('keys.bindings', { ...settings.get('keys.bindings'), 'sidebar.toggle': 'F9' });
+    });
+    await tab.locator('.settings-notice').getByRole('button', { name: 'Undo' }).click();
+    assert.deepEqual(await setting('keys.bindings'), { 'sidebar.toggle': 'F9' });
+    await tab.evaluate(() => { globalThis.lemma.settings.reset('keys.bindings'); });
+    await until(() => chips('note.print'), (keys) => keys.join(' ') === 'Ctrl+P', 'the keys as they came');
+
+    // A key for a command that had none; and for a command of the editor another key in place of its own.
+    await filter.fill('duplicate');
+    await keysRow('note.duplicate').locator('.keys-add').click();
+    await tab.keyboard.press('Control+Alt+d');
+    await until(() => chips('note.duplicate'), (keys) => keys.join(' ') === 'Ctrl+Alt+D', 'the key to be given');
+    await filter.fill('comment');
+    await keysRow('editor.comment').locator('.keys-add').click();
+    await tab.keyboard.press('F9');
+    await until(() => chips('editor.comment'), (keys) => keys.join(' ') === 'Ctrl+/ F9', 'F9 to be given');
+    await keysRow('editor.comment').locator('.keys-remove').first().click();
+    await until(() => chips('editor.comment'), (keys) => keys.join(' ') === 'F9', 'Ctrl+/ to be taken away');
+    assert.equal(await said(), 'Ctrl+/ no longer runs \u201cComment the lines out, or in again\u201d.');
+    assert.deepEqual(await setting('keys.bindings'), { 'note.duplicate': 'Mod-Alt-d', 'editor.comment': 'F9' });
+    await closeSettings();
+
+    // In the note the new keys do it, and the key that was taken away does nothing.
+    assert.equal(await inSource(tab), true);
+    const lineAtCursor = () => app((lemma) => lemma.editor.view.state.doc.lineAt(lemma.editor.cursor).text);
+    const was = await lineAtCursor();
+    const out = was.replace(/^(\s*)/, '$1% ');           // commented out where its text begins
+    await tab.keyboard.press('F9');
+    await until(lineAtCursor, (text) => text === out, 'F9 to comment the line out');
+    await tab.keyboard.press('Control+/');
+    assert.equal(await lineAtCursor(), out);
+    await tab.keyboard.press('F9');
+    await until(lineAtCursor, (text) => text === was, 'F9 to comment the line in again');
+    // A menu names the key a command has now.
+    await tab.locator('#note-menu').click();
+    assert.equal(await tab.locator('.menu-item', { hasText: 'Duplicate this note' }).locator('kbd').innerText(), 'Ctrl+Alt+D');
+    await tab.keyboard.press('Escape');
+    await tab.keyboard.press('Control+Alt+d');
+    await until(() => tab.locator('.note-row').count(), (count) => count === 2, 'the note to be duplicated by its new key');
+
+    // The keys are there after a reload, and the palette shows them.
+    await until(() => tab.evaluate(() => JSON.parse(localStorage.getItem('lemma.settings'))['keys.bindings']?.['editor.comment']), (key) => key === 'F9', 'the keys to be stored');
+    await tab.reload();
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    await tab.locator('.cm-content').click();
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('comment');
+    assert.equal(await tab.locator('.palette-item[aria-selected="true"] kbd').innerText(), 'F9');
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+
+    // One command is given the keys it came with again; then all of them are.
+    await openKeys();
+    await filter.fill('comment');
+    await keysRow('editor.comment').locator('.keys-reset').click();
+    await until(() => chips('editor.comment'), (keys) => keys.join(' ') === 'Ctrl+/', 'the key it came with');
+    assert.equal(await said(), '\u201cComment the lines out, or in again\u201d has the keys it came with again.');
+    assert.deepEqual(await setting('keys.bindings'), { 'note.duplicate': 'Mod-Alt-d' });
+    await tab.locator('.setting[data-key="keys.bindings"] .setting-reset').click();
+    assert.deepEqual(await setting('keys.bindings'), {});
+    assert.equal(await said(), '\u201cKeys of the commands\u201d is back to its default.');
+
+    // A press can go by two names. On a German keyboard # is the slash's key to the system, and Ctrl+#
+    // comments a line out. Given to another command, it no longer does, and that is said.
+    const german = await keyboardOf(tab);
+    await filter.fill('duplicate');
+    await keysRow('note.duplicate').locator('.keys-add').click();
+    await german.press({ key: '#', code: 'Backslash', keyCode: 191, modifiers: CTRL });
+    await until(() => chips('note.duplicate'), (keys) => keys.includes('Ctrl+#'), 'Ctrl+# to be given');
+    assert.equal(
+      await said(),
+      'Ctrl+# runs \u201cDuplicate this note\u201d now. On this keyboard it was how \u201cComment the lines out, or in again\u201d was run (Ctrl+/): that command needs another key here.',
+    );
+    assert.deepEqual(await setting('keys.bindings'), { 'note.duplicate': 'Mod-#' });
+    // The key of the same keyboard that types a minus is nobody's by a second name: nothing more is said.
+    await keysRow('note.duplicate').locator('.keys-add').click();
+    await german.press({ key: '-', code: 'Slash', keyCode: 189, modifiers: CTRL | ALT });
+    await until(() => chips('note.duplicate'), (keys) => keys.includes('Ctrl+Alt+-'), 'Ctrl+Alt+- to be given');
+    assert.equal(await said(), 'Ctrl+Alt+- runs \u201cDuplicate this note\u201d now.');
+    await tab.locator('.setting[data-key="keys.bindings"] .setting-reset').click();
+    assert.deepEqual(await setting('keys.bindings'), {});
+
+    // A key that is held while it is given is given once. What it sends after that is nobody's: not the
+    // browser's, which would load the page again for F5, and not a second key of the command.
+    await tab.evaluate(() => { globalThis.sinceLoaded = 'kept'; });
+    const heard = await watchKeys(tab);
+    const f5 = { key: 'F5', code: 'F5', keyCode: 116 };
+    await filter.fill('fold everything');
+    await keysRow('editor.foldAll').locator('.keys-add').click();
+    await german.down(f5);
+    await until(() => chips('editor.foldAll'), (keys) => keys.includes('F5'), 'F5 to be given');
+    for (let again = 0; again < 4; again += 1) await german.again(f5);
+    await german.up(f5);
+    assert.deepEqual(await heard(), Array(5).fill('F5: the page\u2019s'));
+    assert.equal(await tab.evaluate(() => globalThis.sinceLoaded), 'kept', 'the page was not loaded again');
+    assert.deepEqual(await setting('keys.bindings'), { 'editor.foldAll': 'Ctrl-Alt-[ F5' });
+    // A row holds a few dozen keys and no more. One too many is not taken, and the row says why, where it is looked at.
+    const many = [...'abcdefghijklmnopqrstuvwxy'].map((letter) => `Mod-Alt-Shift-${letter}`).join(' ');
+    assert.equal(many.length, 399);
+    await tab.evaluate((row) => { globalThis.lemma.settings.set('keys.bindings', { 'editor.foldAll': row }); }, many);
+    await until(() => chips('editor.foldAll'), (keys) => keys.length === 25, 'the row to be full');
+    await keysRow('editor.foldAll').locator('.keys-add').click();
+    await german.press({ key: 'Z', code: 'KeyZ', keyCode: 90, modifiers: CTRL | ALT | SHIFT });
+    const why = keysRow('editor.foldAll').locator('.keys-status');
+    await until(() => why.innerText(), (text) => text !== '', 'the row to say why');
+    assert.equal(await why.innerText(), '\u201cFold everything\u201d has more keys than a command can have: its row is 415 characters long, and 400 are the most.');
+    assert.equal(await why.isVisible(), true);
+    assert.notEqual(await keysRow('editor.foldAll').locator('.keys-add').getAttribute('aria-pressed'), 'true', 'and no key is listened for');
+    assert.equal((await chips('editor.foldAll')).length, 25);
+    assert.equal(await tab.locator('.setting[data-key="keys.bindings"] .setting-problem:not([hidden])').count(), 0, 'it is not said a second time below the table');
+    assert.deepEqual(await setting('keys.bindings'), { 'editor.foldAll': many });
+    await tab.locator('.setting[data-key="keys.bindings"] .setting-reset').click();
+    assert.deepEqual(await setting('keys.bindings'), {});
+
+    // Escape, held, ends the listening and does not go on to close the settings.
+    const escape = { key: 'Escape', code: 'Escape', keyCode: 27 };
+    await keysRow('editor.foldAll').locator('.keys-add').click();
+    await until(() => keysRow('editor.foldAll').locator('.keys-add').getAttribute('aria-pressed'), (pressed) => pressed === 'true', 'the listening to begin');
+    await german.down(escape);
+    for (let again = 0; again < 3; again += 1) await german.again(escape);
+    await german.up(escape);
+    await tab.waitForTimeout(200);
+    assert.equal(await tab.locator('dialog.settings[open]').count(), 1, 'the settings are still open');
+    assert.notEqual(await keysRow('editor.foldAll').locator('.keys-add').getAttribute('aria-pressed'), 'true', 'and no key is listened for');
+    assert.deepEqual(await setting('keys.bindings'), {}, 'nothing was given');
+
+    // Written as JSON, a key that cannot be one is refused with its reason, and so is a command that is none.
+    await tab.getByRole('button', { name: 'As JSON' }).click();
+    const text = tab.locator('.settings-json-text');
+    const problem = tab.locator('.settings-json > .setting-problem');
+    const kept = JSON.parse(await text.inputValue());
+    await text.fill(JSON.stringify({ ...kept, 'keys.bindings': { 'note.print': 'p' } }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.equal(await problem.locator('li').innerText(), 'keys.bindings \u201cp\u201d cannot be a key of \u201cPrint, or save as PDF\u201d: a key that types cannot be a command\u2019s: hold Ctrl or Alt with it.');
+    await text.fill(JSON.stringify({ ...kept, 'keys.bindings': { 'note.prnt': 'F2' } }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.equal(await problem.locator('li').innerText(), 'keys.bindings \u201cnote.prnt\u201d is not a command.');
+    await text.fill(JSON.stringify({ ...kept, 'keys.bindings': { 'note.print': 'Mod-Shift-y' } }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.deepEqual(await setting('keys.bindings'), { 'note.print': 'Mod-Shift-y' });
+    assert.equal(await app((lemma) => lemma.commands.hint('note.print')), 'Ctrl+Shift+Y');
+    await visitor.close();
+  });
+
+  await step('with Vim or Emacs their keys come first in the source, and the application has its keys everywhere else', async () => {
+    const { visitor, tab, app } = await visit();
+    const palette = paletteOf(tab);
+    await tab.evaluate(() => {
+      globalThis.printed = 0;
+      globalThis.print = () => { globalThis.printed += 1; };
+    });
+    // What is printed is the note as it is now: printing waits for it to be compiled.
+    const printed = (times) => until(() => tab.evaluate(() => globalThis.printed), (count) => count === times, `the note to be printed ${times} times`);
+    const notPrinted = async (times) => {
+      await tab.waitForTimeout(300);
+      assert.equal(await tab.evaluate(() => globalThis.printed), times);
+    };
+    const text = () => app((lemma) => lemma.editor.text);
+    const cursorLine = () => app((lemma) => lemma.editor.view.state.doc.lineAt(lemma.editor.cursor).number);
+    const write = (source, at) => tab.evaluate(([doc, pos]) => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: pos } });
+      view.focus();
+    }, [source, at]);
+    const editWith = async (name, mark) => {
+      await tab.evaluate((keys) => { globalThis.lemma.settings.set('editor.keymap', keys); }, name);
+      await tab.locator(mark).waitFor({ state: 'attached', timeout: STEP_TIMEOUT });
+    };
+    const lines = 'one\ntwo words\nthree';
+
+    // The standard keys: Ctrl+P prints, wherever the focus is.
+    await write(lines, 7);
+    await tab.keyboard.press('Control+p');
+    await printed(1);
+    assert.equal(await cursorLine(), 2);
+
+    // Emacs: in the source Ctrl+P is the line above and Ctrl+O opens a line. F1, which Emacs has
+    // no use for, is still the list of commands, and printing is in it.
+    await editWith('emacs', '.cm-emacsMode');
+    await write(lines, 7);
+    await tab.keyboard.press('Control+p');
+    assert.equal(await cursorLine(), 1);
+    await notPrinted(1);
+    await tab.keyboard.press('Control+o');
+    assert.deepEqual([await tab.locator('dialog.palette').count(), await text()], [0, 'one\n\ntwo words\nthree']);
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('print');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await printed(2);
+    // A key that Emacs does not know is the application's in the source too.
+    await tab.keyboard.press('Control+Comma');
+    await tab.locator('dialog.settings[open]').waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('dialog.settings').count(), (count) => count === 0, 'the settings to close');
+    // Outside the source, Ctrl+P prints as it always did.
+    await tab.getByRole('searchbox', { name: 'Search notes' }).focus();
+    await tab.keyboard.press('Control+p');
+    await printed(3);
+
+    // Vim: Ctrl+P is the line above while keys are commands. Ctrl+Enter compiles while text is put in, and puts no line in.
+    await editWith('vim', '.cm-vimMode');
+    await write(lines, 7);
+    await tab.keyboard.press('Escape');
+    await tab.keyboard.press('Control+p');
+    assert.equal(await cursorLine(), 1);
+    await notPrinted(3);
+    // (The note is compiled when that is asked for and not as it is typed, so that it shows that the key asked.)
+    const sheetText = () => tab.locator('.preview-host .page').innerText();
+    await tab.evaluate(() => { globalThis.lemma.settings.set('preview.live', false); });
+    await tab.keyboard.type('izebra ');
+    await tab.waitForTimeout(400);
+    assert.equal((await sheetText()).includes('zebra'), false, 'it is not compiled as it is typed');
+    await tab.keyboard.press('Control+Enter');
+    await until(sheetText, (shown) => shown.includes('zebra'), 'Ctrl+Enter to compile the note');
+    assert.deepEqual([(await text()).split('\n').length, (await text()).includes('zebra ')], [3, true], 'and no line was put in');
+    await tab.keyboard.press('Escape');
+    await tab.keyboard.press('Control+Shift+P');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    await visitor.close();
+  });
+
+  await step('a key that types a character runs no command, though a browser may call AltGr Ctrl and Alt', async () => {
+    const { visitor, tab } = await visit();
+    await tab.locator('.cm-content').click();
+    const press = (keys) => tab.evaluate((init) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, composed: true, ...init });
+      document.querySelector('.cm-content').dispatchEvent(event);
+      return event.defaultPrevented;
+    }, keys);
+    const folded = () => tab.locator('.cm-foldPlaceholder').count();
+    // [ on a German keyboard is AltGr and 8, and Ctrl+Alt+[ folds everything.
+    assert.equal(await press({ key: '[', code: 'Digit8', ctrlKey: true, altKey: true, modifierAltGraph: true }), false, 'the key is left to the text');
+    assert.equal(await folded(), 0);
+    // \u0144 on a Polish one is AltGr and N, and Ctrl+Alt+N makes a note.
+    assert.equal(await press({ key: '\u0144', code: 'KeyN', ctrlKey: true, altKey: true, modifierAltGraph: true }), false);
+    assert.equal(await tab.locator('.note-row').count(), 1);
+    // With Ctrl and Alt themselves, the same keys are the commands'.
+    assert.equal(await press({ key: '[', code: 'BracketLeft', ctrlKey: true, altKey: true }), true);
+    await until(folded, (count) => count > 0, 'everything to be folded');
+    assert.equal(await press({ key: 'n', code: 'KeyN', ctrlKey: true, altKey: true }), true);
+    await until(() => tab.locator('.note-row').count(), (count) => count === 2, 'the new note');
+    await visitor.close();
+  });
+
+  await step('a key of the source is the key its row says: on a German, a French, a British, a Dvorak or a Hebrew keyboard, and with Caps Lock on', async () => {
+    const { visitor, tab, app } = await visit();
+    const board = await keyboardOf(tab);
+    const text = () => app((lemma) => lemma.editor.text);
+    await tab.locator('.cm-content').click();
+    /* A key that the page must leave to the browser cannot be pressed for real here (the browser
+       would act on it): an event is made, and asked whether anybody took it. */
+    const leftAlone = (keys) => tab.evaluate((init) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, composed: true, ...init });
+      Object.defineProperty(event, 'keyCode', { get: () => init.keyCode });
+      document.querySelector('.cm-content').dispatchEvent(event);
+      return !event.defaultPrevented;
+    }, keys);
+
+    // German: \u00df is the key Windows has [ on, and the accent beside it the one it has ] on. Ctrl+[
+    // indents less and Ctrl+] more, as in other editors.
+    await writeSource(tab, 'one\n  two\nthree', 8);
+    await board.press({ key: '\u00df', code: 'Minus', keyCode: 219, modifiers: CTRL });
+    await until(text, (now) => now === 'one\ntwo\nthree', 'Ctrl+\u00df to indent the line less');
+    await board.press({ key: 'Dead', code: 'Equal', keyCode: 221, modifiers: CTRL });
+    await until(text, (now) => /^one\n +two\nthree$/.test(now), 'Ctrl+\u00b4 to indent it more');
+    // Its slash is Shift and 7, and # is the key Windows has the slash on: both comment the line out, and in.
+    await board.press({ key: '/', code: 'Digit7', keyCode: 55, modifiers: CTRL | SHIFT });
+    await until(text, (now) => /^one\n +% two\nthree$/.test(now), 'Ctrl+Shift+7 to comment the line out');
+    await board.press({ key: '#', code: 'Backslash', keyCode: 191, modifiers: CTRL });
+    await until(text, (now) => /^one\n +two\nthree$/.test(now), 'Ctrl+# to comment it in again');
+    // Its minus is where a US keyboard has the slash and its plus where that has ]. With Ctrl they make
+    // the page smaller and larger, which is the browser's to do: the note is not touched, nobody takes the key.
+    const untouched = await text();
+    for (const [key, code, keyCode] of [['-', 'Slash', 189], ['+', 'BracketRight', 187]]) {
+      assert.equal(await leftAlone({ key, code, keyCode, ctrlKey: true }), true, `German Ctrl+${key} is left to the browser`);
+    }
+    // So are the = of a Dvorak keyboard, the + of a Portuguese one, and the ! a French one has in the slash's place.
+    for (const [key, code, keyCode] of [['=', 'BracketRight', 187], ['+', 'BracketLeft', 187], ['!', 'Slash', 223]]) {
+      assert.equal(await leftAlone({ key, code, keyCode, ctrlKey: true }), true, `Ctrl+${key} (${code}) is left alone`);
+    }
+    assert.equal(await text(), untouched);
+    // (An event that is made is taken like one that is pressed: Ctrl+/ of a US keyboard comments.)
+    assert.equal(await leftAlone({ key: '/', code: 'Slash', keyCode: 191, ctrlKey: true }), false);
+    await until(text, (now) => /^one\n +% two\nthree$/.test(now), 'the made Ctrl+/ to comment the line out');
+    // French: the slash is Shift and the colon.
+    await board.press({ key: '/', code: 'Period', keyCode: 191, modifiers: CTRL | SHIFT });
+    await until(text, (now) => /^one\n +two\nthree$/.test(now), 'Ctrl+Shift+: to comment the line in');
+    // British: the key beside the left Shift types the backslash, and with Shift it goes to the bracket that matches.
+    await writeSource(tab, '{ab}', 0);
+    await board.press({ key: '|', code: 'IntlBackslash', keyCode: 220, modifiers: CTRL | SHIFT });
+    await until(() => app((lemma) => lemma.editor.view.state.selection.main.head), (head) => head !== 0, 'Ctrl+Shift+\\ to go to the matching bracket');
+    // Dvorak: [ and ] are where a US keyboard has - and =. Ctrl+Shift+[ folds and Ctrl+Shift+] unfolds.
+    const folded = () => tab.locator('.cm-foldPlaceholder').count();
+    await writeSource(tab, '\\begin{itemize}\n  \\item a\n\\end{itemize}\n', 3);
+    await board.press({ key: '{', code: 'Minus', keyCode: 219, modifiers: CTRL | SHIFT });
+    await until(folded, (count) => count === 1, 'Ctrl+Shift+[ to fold');
+    await board.press({ key: '}', code: 'Equal', keyCode: 221, modifiers: CTRL | SHIFT });
+    await until(folded, (count) => count === 0, 'Ctrl+Shift+] to unfold');
+    // And what is in the place of its [ on a US keyboard, its slash with Shift, folds nothing.
+    await board.press({ key: '?', code: 'BracketLeft', keyCode: 191, modifiers: CTRL | SHIFT });
+    await tab.waitForTimeout(200);
+    assert.equal(await folded(), 0);
+
+    // German again, for the letters.
+    await writeSource(tab, 'one\ntwo\nthree', 5);
+    await tab.keyboard.press('Control+]');
+    await until(text, (now) => /^one\n +two\nthree$/.test(now), 'the line to be indented');
+    // Its Z and its Y have changed places: the key that says Z undoes, wherever it is.
+    await board.press({ key: 'z', code: 'KeyY', keyCode: 90, modifiers: CTRL });
+    await until(text, (now) => now === 'one\ntwo\nthree', 'the key marked Z to undo');
+    await board.press({ key: 'y', code: 'KeyZ', keyCode: 89, modifiers: CTRL });
+    await until(text, (now) => /^one\n +two\nthree$/.test(now), 'the key marked Y to redo');
+
+    // Hebrew: the key of \u05e2 is G's, and Ctrl+Alt+G asks which line to go to.
+    const line = tab.locator('.cm-editor input[name="line"]');
+    await board.press({ key: '\u05e2', code: 'KeyG', keyCode: 71, modifiers: CTRL | ALT });
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Escape');
+    await until(() => line.count(), (count) => count === 0, 'the question to close');
+    // And the key of \u05d6 is Z's.
+    await board.press({ key: '\u05d6', code: 'KeyZ', keyCode: 90, modifiers: CTRL });
+    await until(text, (now) => now === 'one\ntwo\nthree', 'Ctrl+\u05d6 to undo');
+
+    // Caps Lock: a letter arrives as a capital, and with Shift as a small one. Ctrl+Z still undoes
+    // and Ctrl+Shift+Z still does again, which is not the same thing.
+    await writeSource(tab, 'abc', 3);
+    for (const more of ['def', 'ghi']) {
+      await tab.waitForTimeout(700);                    // long enough to be a step of its own to take back
+      await tab.keyboard.type(more);
+    }
+    assert.equal(await text(), 'abcdefghi');
+    await board.press({ key: 'Z', code: 'KeyZ', keyCode: 90, modifiers: CTRL });
+    await until(text, (now) => now === 'abcdef', 'Ctrl+Z to undo with Caps Lock on');
+    await board.press({ key: 'Z', code: 'KeyZ', keyCode: 90, modifiers: CTRL });
+    await until(text, (now) => now === 'abc', 'and once more');
+    await board.press({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CTRL | SHIFT });
+    await until(text, (now) => now === 'abcdef', 'Ctrl+Shift+Z to do it again with Caps Lock on');
+    // Ctrl+Shift+M lists the problems. It is not Ctrl+M, which lets Tab leave the source.
+    await board.press({ key: 'm', code: 'KeyM', keyCode: 77, modifiers: CTRL | SHIFT });
+    await tab.locator('.cm-panel-lint').waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('.cm-panel-lint').count(), (count) => count === 0, 'the list of problems to close');
+
+    // Tab is the text's: it indents the line, Shift+Tab indents it less, and the cursor stays where it is.
+    // (It does what two commands do, and is the key of neither: no row could give it back.)
+    const inText = () => tab.evaluate(() => document.activeElement?.classList.contains('cm-content') ?? false);
+    await writeSource(tab, 'one\ntwo\nthree', 5);
+    await tab.keyboard.press('Tab');
+    assert.equal(await text(), 'one\n  two\nthree', 'Tab indents');
+    assert.equal(await inText(), true, 'and the focus stays in the text');
+    await tab.keyboard.press('Shift+Tab');
+    assert.equal(await text(), 'one\ntwo\nthree', 'Shift+Tab indents less');
+    assert.equal(await inText(), true);
+    // Two lines selected: both.
+    await tab.evaluate(() => globalThis.lemma.editor.view.dispatch({ selection: { anchor: 1, head: 6 } }));
+    await tab.keyboard.press('Tab');
+    assert.equal(await text(), '  one\n  two\nthree');
+    // Ctrl+M lets Tab leave the source, for someone who moves with the keyboard; again, and Tab indents again.
+    await tab.keyboard.press('Control+m');
+    await tab.keyboard.press('Tab');
+    assert.equal(await text(), '  one\n  two\nthree', 'Tab no longer indents');
+    assert.equal(await inText(), false, 'it goes on to what comes next');
+    await tab.locator('.cm-content').click();
+    await tab.keyboard.press('Control+m');
+    await writeSource(tab, 'one', 1);
+    await tab.keyboard.press('Tab');
+    assert.equal(await text(), '  one', 'and after Ctrl+M once more it indents again');
+    assert.equal(await inText(), true);
+    // With the keys of Vim, typing, and with those of Emacs: Tab is still the text's.
+    for (const keymap of ['vim', 'emacs']) {
+      await tab.evaluate((name) => { globalThis.lemma.settings.set('editor.keymap', name); }, keymap);
+      await tab.locator(keymap === 'vim' ? '.cm-vimMode' : '.cm-emacsMode').waitFor({ state: 'attached', timeout: STEP_TIMEOUT });
+      await tab.locator('.cm-content').click();
+      await writeSource(tab, 'one\ntwo', 5);
+      if (keymap === 'vim') await tab.keyboard.press('i');
+      await tab.keyboard.press('Tab');
+      assert.notEqual(await text(), 'one\ntwo', `${keymap}: Tab changes the text`);
+      assert.equal(await inText(), true, `${keymap}: and the focus stays in it`);
+      if (keymap === 'vim') await tab.keyboard.press('Escape');
+    }
+    await tab.evaluate(() => { globalThis.lemma.settings.reset('editor.keymap'); });
+    await visitor.close();
+  });
+
+  await step('the palette keeps the keys: a held key opens it once, Tab and a press beside the field leave the typing where it is, and its foot is on the screen in a low window', async () => {
+    const { visitor, tab } = await visit({ width: 1024, height: 500 });
+    const palette = paletteOf(tab);
+    const board = await keyboardOf(tab);
+    const focused = () => tab.evaluate(() => document.activeElement.classList.contains('palette-input'));
+    const arrived = () => tab.locator('dialog.palette').evaluate((dialog) => Promise.all(dialog.getAnimations().map((animation) => animation.finished)));
+    await tab.locator('.cm-content').click();
+
+    // Held down, a key sends itself again and again. The palette opens once, and stays.
+    const f1 = { key: 'F1', code: 'F1', keyCode: 112 };
+    await board.down(f1);
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    for (let again = 1; again <= 5; again += 1) {
+      await board.again(f1);
+      assert.equal(await tab.locator('dialog.palette[open]').count(), 1, `after it was sent again ${again} times`);
+    }
+    await board.up(f1);
+    await arrived();
+
+    // All of it is on the screen, the foot too, in a window that is low.
+    for (const [width, height] of [[1024, 500], [1366, 618], [844, 390], [1280, 560], [1280, 800]]) {
+      await tab.setViewportSize({ width, height });
+      const [top, bottom, footTop, footBottom, screen] = await tab.evaluate(() => {
+        const whole = document.querySelector('dialog.palette').getBoundingClientRect();
+        const foot = document.querySelector('.palette-foot').getBoundingClientRect();
+        return [whole.top, whole.bottom, foot.top, foot.bottom, innerHeight];
+      });
+      assert.ok(top >= 0 && bottom <= screen, `${width}\u00d7${height}: the palette is at ${top}\u2013${bottom} of ${screen}`);
+      assert.ok(footBottom > footTop && footBottom <= screen, `${width}\u00d7${height}: its foot is at ${footTop}\u2013${footBottom} of ${screen}`);
+    }
+
+    // Tab does not take the focus out of the field, and what is typed next is typed there.
+    await tab.keyboard.press('Tab');
+    assert.equal(await focused(), true, 'after Tab');
+    await tab.keyboard.press('Shift+Tab');
+    assert.equal(await focused(), true, 'after Shift+Tab');
+    await tab.keyboard.type('fold');
+    assert.equal(await palette.field.inputValue(), '>fold');
+    // How many were found is said to a screen reader when the typing has stopped.
+    await until(() => tab.locator('dialog.palette > .spoken, dialog.palette .spoken').first().textContent(), (said) => said === '4 found.', 'the count to be said');
+    // Nor does a press on the looking glass, on the line that says that nothing was found, on the foot, or on the name of a page.
+    await tab.locator('.palette-field').click({ position: { x: 12, y: 16 } });
+    assert.equal(await focused(), true, 'after a press on the looking glass');
+    await palette.field.fill('>zzzz');
+    await tab.locator('.palette-empty').click();
+    assert.equal(await focused(), true, 'after a press on the line that says nothing was found');
+    await tab.keyboard.type('y');
+    assert.equal(await palette.field.inputValue(), '>zzzzy');
+    await until(() => tab.locator('dialog.palette .spoken').first().textContent(), (said) => said === 'No command is called that.', 'that nothing was found to be said');
+    await tab.locator('.palette-keys').click();
+    assert.equal(await focused(), true, 'after a press on the foot');
+    await tab.keyboard.press('Control+Alt+t');
+    await tab.locator('.palette-name:not([hidden])').waitFor({ timeout: STEP_TIMEOUT });
+    await tab.locator('.palette-name').click();
+    assert.equal(await focused(), true, 'after a press on the name of the page');
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    await visitor.close();
+  });
+
+  await step('a key of a command is never the browser\u2019s as well: behind the palette, behind the settings, and while it is held', async () => {
+    const { visitor, tab, openSettings, closeSettings } = await visit();
+    const palette = paletteOf(tab);
+    const board = await keyboardOf(tab);
+    await tab.evaluate(() => {
+      globalThis.printed = 0;
+      globalThis.print = () => { globalThis.printed += 1; };
+    });
+    const heard = await watchKeys(tab);
+    const printed = () => tab.evaluate(() => globalThis.printed);
+    await tab.locator('.cm-content').click();
+
+    // Behind the palette no command runs. The browser does not get the key either: it would print the page, and save it.
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await heard();
+    await tab.keyboard.press('Control+p');
+    await tab.keyboard.press('Control+s');
+    assert.deepEqual(await heard(), ['p: the page\u2019s', 's: the page\u2019s']);
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    // Behind the settings the same.
+    await openSettings();
+    await heard();
+    await tab.keyboard.press('Control+p');
+    assert.deepEqual(await heard(), ['p: the page\u2019s']);
+    await closeSettings();
+    await tab.waitForTimeout(300);
+    assert.equal(await printed(), 0, 'and nothing was printed behind them');
+    // A key that is no command's is the browser's, as it was.
+    await tab.locator('.cm-content').click();
+    await heard();
+    await tab.keyboard.press('Control+j');
+    assert.deepEqual(await heard(), ['j: the browser\u2019s']);
+
+    // Held, Ctrl+P prints once; every time it is sent again it is still the page's.
+    const p = { key: 'p', code: 'KeyP', keyCode: 80, modifiers: CTRL };
+    await board.down(p);
+    for (let again = 0; again < 4; again += 1) await board.again(p);
+    await board.up(p);
+    await until(printed, (count) => count >= 1, 'the note to be printed');
+    await tab.waitForTimeout(400);
+    assert.equal(await printed(), 1, 'once for one press, however long the key is held');
+    assert.deepEqual(await heard(), Array(5).fill('p: the page\u2019s'));
+
+    // Enter, held on what the palette offers, chooses it once. The focus is in the source after that, and the
+    // key that is still down types no lines there.
+    const enter = { key: 'Enter', code: 'Enter', keyCode: 13 };
+    const text = () => tab.evaluate(() => globalThis.lemma.editor.text);
+    await writeSource(tab, 'one\ntwo', 3);
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await palette.field.fill('>fold everything');
+    await until(() => palette.active(), (label) => label === 'Fold everything', 'the command to be found');
+    await heard();
+    await board.down(enter);
+    await palette.closed();
+    assert.equal(await inSource(tab), true);
+    for (let again = 0; again < 4; again += 1) await board.again(enter);
+    await board.up(enter);
+    assert.deepEqual(await heard(), Array(5).fill('Enter: the page\u2019s'));
+    assert.equal(await text(), 'one\ntwo', 'no line was typed by the key that was still down');
+    // Pressed again, it is Enter.
+    await board.down(enter);
+    await board.again(enter);
+    await board.up(enter);
+    await until(text, (now) => now === 'one\n\n\ntwo', 'two lines to be typed by a press that is held');
+    // What is chosen may open the palette again, on another page: the key that is still down chooses nothing there.
+    const themed = await tab.evaluate(() => globalThis.lemma.settings.get('appearance.theme'));
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await palette.field.fill('>choose a theme');
+    await until(() => palette.active(), (label) => label === 'Choose a theme\u2026', 'the command to be found');
+    await board.down(enter);
+    await until(() => tab.locator('.palette-name:not([hidden])').count(), (count) => count === 1, 'the page of the themes');
+    assert.equal(await tab.locator('.palette-name').innerText(), 'Theme');
+    for (let again = 0; again < 4; again += 1) await board.again(enter);
+    await board.up(enter);
+    await tab.waitForTimeout(200);
+    assert.equal(await tab.locator('dialog.palette[open]').count(), 1, 'the themes are still offered');
+    assert.equal(await tab.evaluate(() => globalThis.lemma.settings.get('appearance.theme')), themed, 'and none was chosen');
+    await tab.keyboard.press('Escape');
+    await palette.closed();
+    await visitor.close();
+  });
+
+  await step('a command of the source shows the source first; a key taken from a command does nothing there; and the keys of finding find from the search panel', async () => {
+    const { visitor, tab, app, setting } = await visit();
+    const palette = paletteOf(tab);
+    const text = () => app((lemma) => lemma.editor.text);
+    await tab.locator('.cm-content').click();
+
+    // Only the note is shown. "Delete the line", run from the palette, shows the source and deletes the line there.
+    await writeSource(tab, 'one\ntwo\nthree', 5);
+    await tab.keyboard.press('Control+Alt+3');
+    await until(() => setting('layout.mode'), (mode) => mode === 'preview', 'the note alone');
+    assert.equal(await tab.locator('.cm-editor').isVisible(), false);
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('delete the line');
+    assert.equal(await palette.active(), 'Delete the line');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await until(() => setting('layout.mode'), (mode) => mode === 'split', 'the source to be shown');
+    await until(text, (now) => now === 'one\nthree', 'the line to be deleted');
+    assert.equal(await tab.locator('.cm-editor').isVisible(), true);
+
+    // Ctrl+Enter compiles. Taken from that it does nothing in the source: CodeMirror has "a blank
+    // line" on it, which no row of the settings shows.
+    await tab.evaluate(() => { globalThis.lemma.settings.set('keys.bindings', { 'compile.now': 'Mod-s' }); });
+    await tab.locator('.cm-content').click();
+    await writeSource(tab, 'one\ntwo', 2);
+    await tab.keyboard.press('Control+Enter');
+    await tab.waitForTimeout(300);
+    assert.equal(await text(), 'one\ntwo');
+    // Given to another command, it runs that one.
+    await tab.evaluate(() => { globalThis.lemma.settings.set('keys.bindings', { 'compile.now': 'Mod-s', 'editor.deleteLine': 'Mod-Enter' }); });
+    await tab.keyboard.press('Control+Enter');
+    await until(text, (now) => now === 'two', 'Ctrl+Enter to delete the line');
+    await tab.evaluate(() => { globalThis.lemma.settings.reset('keys.bindings'); });
+
+    // From the field of the search panel, F3 and Ctrl+G go to the next match and Shift+F3 to the one before.
+    const doc = 'alpha beta\nalpha gamma\nalpha delta';
+    const places = [0, 11, 23];
+    const selected = () => app((lemma) => {
+      const { from, to } = lemma.editor.view.state.selection.main;
+      return [from, to - from];
+    });
+    const next = (from, by) => places[(places.indexOf(from) + by + places.length) % places.length];
+    await writeSource(tab, doc, 0);
+    await tab.keyboard.press('Control+f');
+    const field = tab.locator('.cm-search input[name="search"]');
+    await field.waitFor({ timeout: STEP_TIMEOUT });
+    // Filled in without a key (as when it is pasted with the mouse): what the field shows is what is found.
+    await field.fill('alpha');
+    await tab.keyboard.press('F3');
+    const [first, length] = await selected();
+    assert.ok(places.includes(first) && length === 5, `a match is selected: ${first}, ${length}`);
+    await tab.keyboard.press('Control+g');
+    assert.deepEqual(await selected(), [next(first, 1), 5], 'Ctrl+G goes to the next one');
+    await tab.keyboard.press('F3');
+    assert.deepEqual(await selected(), [next(first, 2), 5], 'and so does F3');
+    await tab.keyboard.press('Shift+F3');
+    assert.deepEqual(await selected(), [next(first, 1), 5], 'Shift+F3 goes back');
+    assert.equal(await tab.evaluate(() => document.activeElement.name), 'search', 'and the focus stays in the panel');
+    // A key of the text is no key there: nothing is deleted, or commented out, behind the panel.
+    await tab.keyboard.press('Control+Shift+K');
+    await tab.keyboard.press('Control+/');
+    await tab.waitForTimeout(200);
+    assert.equal(await text(), doc);
+    // The key of finding that a person chose is the one that finds, there too.
+    await tab.evaluate(() => { globalThis.lemma.settings.set('keys.bindings', { 'editor.findNext': 'F8' }); });
+    const [before] = await selected();
+    await tab.keyboard.press('F3');
+    assert.deepEqual(await selected(), [before, 5], 'F3 is no longer its key');
+    await tab.keyboard.press('F8');
+    assert.deepEqual(await selected(), [next(before, 1), 5], 'F8 is');
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('.cm-search').count(), (count) => count === 0, 'the panel to close');
+    await visitor.close();
+  });
+
+  await step('the top bar fits a narrow phone: nothing of it is off the screen, and no button is squeezed', async () => {
+    const { visitor, tab } = await visit({ width: 320, height: 640 });
+    for (const width of [320, 344, 360, 390, 420, 421]) {
+      await tab.setViewportSize({ width, height: 640 });
+      const { wider, off, squeezed, brand } = await tab.evaluate(() => {
+        const box = (element) => element.getBoundingClientRect();
+        const there = [...document.querySelectorAll('.topbar button')].filter((element) => element.getClientRects().length > 0);
+        const name = (element) => element.id || element.getAttribute('aria-label') || element.textContent.trim();
+        return {
+          wider: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          off: there.filter((element) => box(element).left < 0 || box(element).right > innerWidth).map(name),
+          squeezed: there.filter((element) => element.matches('.btn.icon') && box(element).width < 29.5).map((element) => `${name(element)}: ${box(element).width}`),
+          brand: document.querySelector('.brand-name').getClientRects().length > 0,
+        };
+      });
+      assert.equal(wider, 0, `${width} px: the page is as wide as the screen`);
+      assert.deepEqual(off, [], `${width} px: every button is on the screen`);
+      assert.deepEqual(squeezed, [], `${width} px: no button is squeezed`);
+      assert.equal(brand, width > 420, `${width} px: the name is written where there is room for it`);
+    }
     await visitor.close();
   });
 

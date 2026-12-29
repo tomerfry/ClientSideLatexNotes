@@ -28,8 +28,8 @@ the way they are. The engine has [its own page](engine.md).
 | `src/editor/` | The LaTeX language for CodeMirror, pairing of `$…$` and `\(…\)`, [suggestions and reflexes](#suggestions-and-reflexes), the editor wrapper |
 | `src/preview/` | Rendering of the compiled note: block diffing, KaTeX, source ↔ preview mapping |
 | `src/notes/` | [The notes](#notes): where they are stored, the library in memory, notes as files |
-| `src/app/` | Live compilation, import and export, the commands that menus and keys run, [the themes](#themes) and how they are put on the page |
-| `src/ui/` | The frame around it all: top bar, sidebar, panes, splitter, status bar, and the menus, dialogs, messages and [the settings](#the-dialog) |
+| `src/app/` | Live compilation, import and export, [the commands](#commands-keys-and-the-palette) that menus, keys and the palette run, the table of keys, what the palette lists, [the themes](#themes) and how they are put on the page |
+| `src/ui/` | The frame around it all: top bar, sidebar, panes, splitter, status bar, and the menus, dialogs, messages, [the palette](#the-palette) and [the settings](#the-dialog) |
 | `src/app.js` | Wires the above together. `src/main.js` only starts it and reports a failure to start; `src/boot.js` runs before either, [for the theme](#themes) |
 
 ## The engine in a worker
@@ -446,36 +446,6 @@ which characters are spaces (JavaScript and Python do not agree on `\s`),
 and takes out the marks that turn the direction of text: in a file's name
 they can make it read as another name.
 
-### Commands
-
-`commands.register({ id, title, key, run })`: a menu entry, a button and a
-key all run a command by its id, so an action is written once and a menu can
-show the key beside it. Keys are written as CodeMirror writes them
-(`Mod-Shift-f`). A keystroke that types a character is never a command:
-AltGr with a letter is typing, which is why no command is bound to Alt and a
-letter alone. A command's key is taken before the editor sees it, so it
-means the same wherever the focus is. While a dialog or a menu waits for its
-answer, the keys are theirs.
-
-Which key was pressed is read as a person reads the keyboard (`keysOf()`):
-by what is written on it. `Mod-z` is the key marked Z wherever a German or a
-Dvorak keyboard has it, and whatever Caps Lock makes of the letter. A key
-marked with no Latin letter (a Hebrew or a Russian keyboard) goes by its
-place on a US keyboard, which is what those keyboards print beside the
-letter, and what the editor does with its own keys. A sign goes by what the
-key types without Shift, and then by its place: `Mod-\` is reachable on a
-keyboard that has no key for `\` alone. What Option makes of a key on a Mac
-is not the key.
-
-| Key | Command |
-|---|---|
-| `Mod-Alt-n` | New note (`Mod-n` belongs to the browser) |
-| `Mod-p` | Print, or save as PDF |
-| `Mod-Shift-f` | Search the notes |
-| `Mod-Shift-o` | Show the outline |
-| `Mod-\` | Show or hide the sidebar |
-| `Mod-,` | Settings |
-
 ### The sidebar
 
 Two panels behind tabs: the notes (search, pinned first, an order to choose,
@@ -490,6 +460,267 @@ open is not a setting there.
 `styles/print.css` leaves only the note, black on white. Printing first
 compiles what is written and typesets every formula (the preview normally
 typesets in slices, nearest the cursor first).
+
+## Commands, keys and the palette
+
+### Commands
+
+Everything the application can be told to do is a command with a name. A menu
+entry, a button, a key and the palette all run it by its id, so an action is
+written once, and a menu can show the key beside it.
+
+`src/app/command-list.js` is the list (`COMMANDS`): for each command its id,
+its title, its group, the keys it comes with (`mac`, where a Mac has others),
+its scope and, where they apply, that a held key `repeat`s it and the other
+`words` it is looked for by. The list holds no code and needs no page, so the settings and
+the tests read it as it is. `src/app.js` gives each of the application's
+commands its action, and `src/editor/commands.js` gives the editor's theirs;
+a command without an action, or an action without a command, stops the
+application as it starts. `createCommands()` in `src/app/commands.js` is the
+registry: `run(id)`, `keys(id)`, `hint(id)` (the first key as a person reads
+it: "Ctrl+Shift+P", or "⇧⌘P" on a Mac), `bind(table)`, `target(event)` (the
+command that has the key of a keyboard event) and `handle(event)`.
+
+A command has one of two scopes.
+
+- **The application's** (`scope: 'app'`, which is the default). Its key means
+  the same wherever the focus is: it is taken at the window, before the editor
+  or a field hears of it (`handle(event)`). Such a key is its command's alone
+  and never the browser's as well, also where the command does not run: while
+  it cannot (the trash is empty), on the repeats of a key that is held down (a
+  command runs once for a press, unless the list says that it `repeat`s, as
+  the two that go to the next and the previous note do), and while a dialog
+  or a menu waits for its answer. No command runs behind those, and Ctrl+P
+  does not print the page behind a question either; the dialog still hears
+  the key, which is how the settings can listen for one. The palette is the
+  exception, for the keys that lead to its pages: the one that opened it
+  closes it, another shows its own page.
+- **The editor's** (`scope: 'editor'`): undo, comment, move a line, find,
+  fold. Its key is for the source, and for the search panel where it is a key
+  of finding. Which command a key stands for is not CodeMirror's to say: the
+  editor asks the registry (`target(event)`), so the application's commands
+  and the editor's are found by one reading of the keyboard, and a key does
+  in the source what its row in the settings says. CodeMirror reads a key by
+  the character it makes, which is another character with Caps Lock on, on a
+  German keyboard or on a Hebrew one. The keys CodeMirror ships are therefore
+  taken out of its lists (`unbound()`): those of the functions that are
+  commands here, and whatever else it has on a key that a command comes with.
+  Ctrl+Enter compiles; taken from that, it does nothing, and does not put a
+  blank line into the note, which is what CodeMirror has on it and no row
+  shows. A key that is a command's is that command's alone: it does not go on
+  to what the editor had on it when the command finds nothing to do. A
+  command of the source that is run from the palette or a menu shows the
+  source first, where only the note was shown.
+
+In the source a key is offered in this order: to Vim or Emacs, if one of them
+is chosen; to the application's commands; to the editor's commands; and then
+to the keys every text field has (the arrows, Enter, Backspace, select all),
+which are not commands and stay as CodeMirror has them (`fieldKeys()`). Tab
+is one of those: it indents the lines and Shift+Tab indents them less. Two
+commands do the same, and Tab is still not their key, because Tab alone can
+be no command's (every list and dialog needs it), so no row could give it
+back once it was taken out with their other keys. Ctrl+M lets Tab leave the
+source, for someone who moves with the keyboard, and gives it back. So someone who edits
+with Emacs has Ctrl+P for the line above while in the source; anywhere else
+it prints, and printing is still in the palette. With the standard keys there
+is no Vim or Emacs to ask, and the application's keys come first everywhere.
+
+A keystroke that types a character is never a command, in either scope.
+AltGr with a key is typing (ń on a Polish keyboard, `[` on a German one),
+also where a browser reports AltGr as Ctrl and Alt. Option with a letter
+types on a Mac, which is why no command comes with Alt and a letter alone
+there.
+
+One press does one thing (`src/core/press.js`). A key that is held down is
+one press, which the keyboard sends again and again, and what it sends
+belongs where the press began. When that place is gone, the rest of the
+press is nobody's: Enter on what the palette offers chooses it, and the key
+that is still down types no lines into the source that has the focus
+afterwards; a key that was given to a command in the settings is not also
+the browser's while it is held (F5 would load the page again); Escape that
+ended the listening for a key does not go on to close the settings. Whoever
+takes a key can say so (`press.spend(event)`), and apart from that a repeat
+is nobody's once the focus has moved since the key went down. Tab and the
+arrows are left out of that, since moving the focus is what they are held
+for. It is kept at the window, before anything else hears a key.
+
+Which key was pressed is read as a person reads the keyboard (`keysOf()`):
+by what is written on it. `Mod-z` is the key marked Z wherever a German or a
+Dvorak keyboard has it, and whatever Caps Lock makes of the letter.
+
+- **A sign that a key types without Shift is that key's own.** The key that
+  types `-` is the minus key wherever it is. On a German keyboard it is
+  where a US keyboard has the slash, and Ctrl with it is still the browser's
+  (it makes the page smaller), not `Mod-/`: nothing is done to the note.
+- **Where what a key types says nothing, the key is the one the system takes
+  it for** (`event.keyCode`, the virtual key of Windows, which browsers give
+  on the other systems too). That holds for a letter of another alphabet
+  (on a Hebrew or a Russian keyboard the system's key is what is printed
+  beside the letter), for a letter with a mark of its own (`ß`), for an
+  accent that waits for its letter, and for what Alt or Option made of a key.
+- **Where it types a sign that a US keyboard has no key for, it is that
+  sign and then the system's key.** The digits of a French keyboard are
+  digits without Shift, and `#` on a German keyboard is where Windows has
+  the slash: Ctrl+# comments a line out there, as other editors have it.
+- **A sign that needs Shift is that key with Shift, and then the sign.** `/`
+  is Shift and 7 on a German keyboard: Ctrl+Shift+7 is `Mod-Shift-7` if a
+  command has that, and `Mod-/` otherwise. (Only for the signs a US keyboard
+  types without Shift, which are the ones commands are written with.)
+- A key's place on a US keyboard (`event.code`) is asked only where the
+  system gives no number for the key. A number that is none of a US
+  keyboard's is the system's word too: the key beside the left Shift of a
+  German keyboard, and the `!` of a French one, are the plain signs they
+  type without Shift, and have no name where they type none.
+
+This is the order in which CodeMirror reads its own keys, so a key does in
+the source what it did before commands had rows, and what it does in other
+editors; and the one reading serves every command, the application's and the
+editor's. Not every key a command comes with is on every keyboard: a German
+keyboard types `\` and the brackets with AltGr, which is typing. Any command
+can be given another key. The tests press the keys as a German, a French, a
+British, a Dvorak and a Hebrew keyboard report them on Windows; none of
+those keyboards was pressed by hand, and a Mac was not tried.
+
+Every command and its keys are listed in the settings, under Keys, where they
+can be changed. Some of what they come with:
+
+| Key | Command |
+|---|---|
+| `Mod-Shift-p`, `F1` | Show every command |
+| `Mod-o` | Go to a note |
+| `Mod-Alt-o` | Go to a heading of this note |
+| `Mod-Alt-t` | Choose a theme |
+| `Mod-Enter`, `Mod-s` | Compile now |
+| `Mod-Alt-n` | New note (`Mod-n` belongs to the browser) |
+| `Mod-p` | Print, or save as PDF |
+| `Mod-Shift-f` | Search the notes |
+| `Mod-Shift-o` | Show the outline |
+| `Mod-\` | Show or hide the sidebar |
+| `Mod-Alt-1`, `2`, `3` | The source alone, both, the note alone |
+| `Mod-,` | Settings |
+
+### Keys of one's own
+
+The setting `keys.bindings` is the table of what was changed:
+`{ "note.print": "Mod-Shift-y", "editor.comment": "" }`. A row is a command's
+keys as one text with spaces between them, and `""` is a command that is to
+have no key. Only what differs from what the commands came with is kept, so a
+later version can give a command another key without undoing anybody's
+choice. Keys are written with `Mod` (Cmd on a Mac, Ctrl elsewhere), so the
+table means the same on another machine.
+
+The setting's `check` refuses a table with a row that cannot be, and says
+which row and why: a name that is no command's; a key that types, like `p`; a
+key of the text itself, like Enter or an arrow; `Mod-P`, which is written
+`Mod-Shift-p`. A table that is already stored is treated more gently. A row
+that another version of the application wrote, for a command this one does
+not have, must not cost the rows that are fine: the schema's `mend` keeps
+what can be kept when the settings are read. A row of more than 400
+characters is a row that cannot be (a dozen keys are written in less), so one
+such row is one row lost: the settings keep no row of more than 2000
+characters, and would refuse the table whole for it.
+
+What a person does to the table is in `src/app/key-table.js`, and needs no
+page: `giveKey` (which takes the key from every command that has it),
+`dropKey`, `resetKeys` (which takes the keys a command came with back from
+whoever has them now), and `keysView`, the rows as the settings show them.
+After each of these no key is named by two commands, so what the table says
+is what holds; a test takes six hundred random steps, on a PC and on a Mac,
+looks after each, and checks at the end that the walk went over the commands
+and the keys. A table written by hand, as JSON, can still name a key
+twice. Then the command that a person gave the key to has it before one that
+came with it, and of two that are alike the one earlier in the list; the row
+of the one that lost says who has the key.
+
+In the dialog (`src/ui/keys-control.js`) every command is a row with its
+keys. "Add a key" listens for the next key that is pressed, and hears it
+before the dialog does, so that nothing else happens meanwhile. A key that
+cannot be a command's is refused with the reason, and the listening goes on;
+so is a key that has no name on the keyboard in use, and AltGr with a key,
+which types. Escape or Tab ends it. What the key runs now is said in the
+dialog's line, with Undo, and so is the command it was taken from. A press
+can go by two names (on a German keyboard Ctrl+# is also Ctrl+/, the
+system's name for that key, which is how it comments a line out): where a
+key is given that reached another command by its second name, the line says
+that this command needs another key on this keyboard, since its own row
+does not change. A row holds a few dozen keys (400 characters); one key too
+many is not taken, the listening ends, and the row says why. Undo
+takes back the rows that the change made other than they were (`putBack`)
+and leaves what another tab changed meanwhile. A few keys never reach a
+page, because the browser keeps them (a new tab, a new window, closing one,
+going from one tab to the next): the recorder cannot hear those, since the
+browser has acted by then; written into the table as JSON they are accepted,
+and the row says what to expect. A key that every text field has a use for
+(copy, paste, undo, select all) can be given to a command, and its row says
+what that costs.
+
+A search of the settings finds this setting by the name of a command as well
+as by its own (`found` in the schema), and the rows it then shows are those
+commands, not every row there is. That holds where the words are also in
+the setting's explanation ("new" is, and is the name of one command). The
+words that say what the setting is called are not asked of the commands
+(`wordsApart`): "keys new" shows the row of "New note", and "keys fold" the
+four that fold. Every row is shown where all the words say what the setting
+is called (`titlesSetting`), and where the rest of them name no command (a
+word that only the explanation has, such as "browser").
+
+### The palette
+
+One field that leads everywhere (`src/ui/palette.js`). What it lists is a
+page's business (`src/app/palette-pages.js`, which needs no page of the
+browser), and the first character of the field says which page:
+
+| The field begins with | Page |
+|---|---|
+| none of these | notes, by their names and, from two letters on, by their text |
+| `>` | commands |
+| `@` | the headings and theorems of the open note |
+| `?` | what can be typed |
+
+Themes and settings are pages with no character of their own. They are come
+to from a command, their name stands before the field, and Backspace in the
+empty field leads back to the commands. The page of themes shows a theme when
+the list comes to it and takes it off again when the palette is left without
+choosing, or when nothing is found (`appearance.tryTheme`): the setting
+changes on Enter and not before.
+
+Letters are found in their order, not side by side (`src/app/fuzzy.js`): `nn`
+finds "New note". The beginning of a word, letters in a row and a short name
+count for more, and a word that stands in the name in one piece counts for
+more than the same letters picked from two words: `set` is "Settings" before
+it is "Select the line". Every word that is typed has to be found, and no
+letter of the name is found twice. Letters are compared as a person reads
+them, small or capital, with or without the marks on them (`cafe` finds
+"café", however that é is written, and Greek is found whichever way its s is
+written), and what was found is marked in whole signs as a person sees them
+(`Intl.Segmenter`): an accent with its letter, and a flag or a family, which
+are several signs put together, as the one picture. The commands that were
+run from the palette last are listed first the next time (five of them, kept
+in the browser).
+
+A page puts the surest finds first (`surestFirst`): the names in which every
+word that was typed stands in one piece; then what was found by something
+else (a note by its text, a setting by its explanation or its choices, a
+command by the other `words` the list gives it: "preview" finds "Show the
+note only", which is what the buttons of the layout call it); and last the
+names that only have the letters somewhere. A command's other words and its
+group are taken together with the words of its name, and each word that is
+typed has to begin one of them: "toggle sidebar" finds "Show or hide the
+sidebar", of which one word is in the name and one is not, and "set" does
+not find what is also called "typeset". A test types every such pair for
+every command.
+
+The field is a combobox. The focus never leaves it: Tab does nothing there
+(the buttons of the foot are for the pointer), and a press on any part of
+the palette leaves the focus where it is. The list is a listbox whose active
+option the field names (`aria-activedescendant`). How many were found, or
+that nothing was, is said to a screen reader a moment after the typing
+stops, in a place that is there from the start (`.spoken`, `role="status"`):
+a place that appears together with its words is not listened to yet. The
+palette is a modal `<dialog>`: Escape, a click beside it, or the key that
+opened it closes it, and the focus is back where it was before the chosen
+command runs. It is as high as the window allows below its top margin, so
+its foot is on the screen in a low window too.
 
 ## Settings
 
@@ -515,6 +746,16 @@ with a value of the right type. `settings.problem(key, value)` gives that
 sentence to whoever wants to show it; `set()` refuses the value and keeps the
 old one. A colour is hex and nothing else on purpose: it ends up in a custom
 property of the page, and a hex colour cannot be anything but a colour.
+
+Three more things a setting may say, and one setting says all three (the
+keys of the commands, above). `found(words)`: that a search for these words
+finds it by something that is not in its own text. `describe(value)`: how its
+value reads to a person, where the type alone does not say ("other keys for 2
+commands"). `mend(value)`: what is left of a stored value that `check`
+refuses. It is used when the settings are read from the browser and from
+another tab, never by `set()`: what somebody sets now is refused whole, with
+the reason, while what an earlier or a later version stored keeps the part
+that still means something.
 
 A setting may also say `asks(value, previous)`: why a change to this value
 should not be made unasked. Two do, the ones that decide what the page
@@ -542,15 +783,16 @@ reports when that changes, so that it is said once and not at every key.
 section a group under it, a setting a row with its name, its explanation and
 a control chosen by its type (a switch, a number field with a slider where
 sliding can reach every value, a list of choices, a field, a text area, a
-colour well with its hex beside it, a table). Three settings have a control
+colour well with its hex beside it, a table). Four settings have a control
 of their own, named by `control` in the schema: the theme gallery, the table
-of single colours, and tables in general. A new setting needs a line in the
-schema and nothing here.
+of single colours, tables in general, and the keys of the commands. A new
+setting needs a line in the schema and nothing here.
 
 What the dialog works out from the schema without a page is in
 `src/app/settings-view.js` and tested there: the grouping, what a search
 finds (every word must be in the name, the explanation, the key, the category
-or one of the choices), how a value reads, and settings as a file.
+or one of the choices, unless the setting has a `found` of its own), how a
+value reads, and settings as a file.
 
 - A change applies as it is made. There is no Save button and nothing to
   cancel: every row that differs from its default is marked, and has a button
@@ -809,10 +1051,10 @@ versions, and fetches nothing.
 | Command | What it runs |
 |---|---|
 | `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text. The table of keys is walked at random as well: after no step may a key belong to two commands |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach; the palette finding a command, a note, a heading, a setting, and showing a theme before it is chosen; a command given another key, which is taken from the one that had it, said, undone, kept over a reload and put back; the keys of Vim and Emacs before the application's in the source; a key that AltGr types running no command. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

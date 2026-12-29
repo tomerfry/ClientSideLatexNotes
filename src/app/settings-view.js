@@ -24,15 +24,41 @@ function haystack(def) {
   return `${def.label} ${def.description} ${def.key} ${def.category} ${def.section} ${options}`.toLowerCase();
 }
 
-/** Whether a setting has every one of the words in its name, its explanation, its key or its choices. */
-export function matchesSetting(def, words) {
-  if (words.length === 0) return true;
+/** Whether a setting has every one of the words in its own text: its name, its explanation, its key or its choices. */
+export function namesSetting(def, words) {
   const text = haystack(def);
   return words.every((word) => text.includes(word));
 }
 
+/** Whether a setting is called by these words: every one is in its name, its key, or where it is filed. */
+export function titlesSetting(def, words) {
+  const text = `${def.label} ${def.key} ${def.category} ${def.section}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+/**
+ * The words of a search that do not say what the setting is called. They are what is asked of
+ * its parts: "keys new" is, of the keys of the commands, those of the command called "new".
+ */
+export function wordsApart(def, words) {
+  return words.filter((word) => !titlesSetting(def, [word]));
+}
+
+/**
+ * Whether a search for these words finds a setting: by its own text, or in a way of its own
+ * (`found` in the schema: the keys of the commands are found by the name of a command), or by
+ * what it is called together with that ("keys fold").
+ */
+export function matchesSetting(def, words) {
+  if (words.length === 0 || namesSetting(def, words)) return true;
+  if (!def.found) return false;
+  const apart = wordsApart(def, words);
+  return apart.length > 0 && Boolean(def.found(apart));
+}
+
 /** A value as a person reads it: "14 px", "on", "Right of the editor". */
 export function describeValue(def, value) {
+  if (def.describe) return def.describe(value);
   switch (def.type) {
     case 'boolean':
       return value ? 'on' : 'off';

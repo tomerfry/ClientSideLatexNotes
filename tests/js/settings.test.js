@@ -393,7 +393,7 @@ test('the real schema is well formed', () => {
     assert.deepEqual(settings.get(def.key), def.default);
     if (def.type === 'select') assert.ok(def.options.every((option) => option.label), `${def.key}: every choice has a name`);
     if (def.type === 'number' && def.min !== undefined && def.max !== undefined) assert.ok(def.min < def.max, def.key);
-    if (def.control) assert.ok(['themes', 'colors'].includes(def.control), `${def.key}: the dialog has no control "${def.control}"`);
+    if (def.control) assert.ok(['themes', 'colors', 'keys'].includes(def.control), `${def.key}: the dialog has no control "${def.control}"`);
   }
   // Which panes, how wide: of the window, not of every tab. Nothing else is.
   assert.deepEqual(
