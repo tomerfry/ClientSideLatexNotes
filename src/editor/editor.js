@@ -19,6 +19,7 @@ import {
   rectangularSelection, scrollPastEnd, search, searchKeymap, setDiagnostics,
 } from '../../vendor/codemirror/codemirror.js';
 import { h } from '../core/dom.js';
+import { lineDirection } from './direction.js';
 import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
 import { latexPairs } from './pairs.js';
@@ -39,6 +40,7 @@ const OPTIONS = {
   'editor.selectionMatches': (on) => (on ? highlightSelectionMatches() : []),
   'editor.scrollPastEnd': (on) => (on ? scrollPastEnd() : []),
   'editor.spellcheck': (on) => EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false' }),
+  'editor.direction': (mode) => lineDirection(mode),
 };
 
 /* Pieces that follow several settings: { keys, build(get) }. */

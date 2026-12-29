@@ -44,7 +44,11 @@ const theme = EditorView.theme({
     overflow: 'auto',
   },
   '.cm-content': { caretColor: 'var(--accent)', padding: '14px 0' },
+  // The same on both sides whichever way a line is written: where the editor paints a selection
+  // to the edge of a line, it takes the edges from the first line it finds.
   '.cm-line': { padding: '0 18px 0 10px' },
+  // A formula or a command in a line written from the right (direction.js).
+  '.cm-ltr': { direction: 'ltr', unicodeBidi: 'isolate' },
   '.cm-placeholder': { color: 'var(--text-faint)', fontStyle: 'italic' },
 
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },

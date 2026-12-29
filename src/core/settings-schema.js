@@ -94,6 +94,12 @@ export const SCHEMA = [
     label: 'Wrap long lines', description: 'Break lines at the edge of the editor instead of scrolling sideways.', category: 'Editor', section: 'Text',
   },
   {
+    key: 'editor.direction', type: 'select', default: 'auto',
+    options: [choice('auto', 'Each line by its words'), choice('ltr', 'Every line from the left'), choice('rtl', 'Every line from the right')],
+    label: 'Direction of writing', description: 'A line of Hebrew or Arabic is written from the right. Commands and formulas keep their own order inside it.',
+    category: 'Editor', section: 'Text',
+  },
+  {
     key: 'editor.tabSize', type: 'number', default: 2, min: 1, max: 8, step: 1, integer: true,
     label: 'Indent width', description: 'Spaces inserted by Tab and used to indent environments.', category: 'Editor', section: 'Text',
   },
