@@ -25,7 +25,7 @@ the jsDelivr CDN).
 | ✅ | Notes library: kept in the browser, search, trash, an outline, `.tex` and zip import / export, print; safe with two tabs open ([how it works](docs/frontend.md#notes)) |
 | ✅ | Math themes (chalkboard, blueprint, graph paper, manuscript, Monokai, midnight, daylight, or the system's day and night) and a setting for everything: searchable, with every colour, font and behaviour changeable, as JSON, and as a file to carry to another browser ([how it works](docs/frontend.md#settings)) |
 | ✅ | Notes in Hebrew, and any text written from the right: each paragraph set from its own side with its formulas left as they are, the names Hebrew has for theorems, proofs and dates, and an editor that keeps commands in order inside a Hebrew line ([how it works](docs/frontend.md#text-written-from-the-right)) |
-| ⬜ | Keys you can rebind, and a command palette |
+| ✅ | A command palette (one field that finds a note, a command, a heading, a theme or a setting by a few letters) and keys you can rebind: every command listed with its keys, a key taken from the command that had it and given back with Undo ([how it works](docs/frontend.md#commands-keys-and-the-palette)) |
 | ⬜ | Interactive lessons |
 
 ## Architecture
@@ -38,8 +38,8 @@ src/                browser code - plain ES modules, no framework, no bundler (d
   editor/           LaTeX language, pairing, suggestions and reflexes, the CodeMirror wrapper
   preview/          rendering the compiled note: block diffing, KaTeX, source mapping
   notes/            the notes: storage, the library in memory, notes as files
-  app/              live compilation, import / export, commands, themes
-  ui/               application frame and widgets, the settings dialog
+  app/              live compilation, import / export, commands and their keys, the palette's pages, themes
+  ui/               application frame and widgets, the settings dialog, the palette
   boot.js           puts the chosen theme on the page before it is drawn
 styles/             design tokens, the themes (sets of token values), layout,
                     and document.css: the stylesheet of the typeset note
