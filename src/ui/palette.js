@@ -202,6 +202,12 @@ export function createPalette({ pages, back = null }) {
     else input.removeAttribute('aria-describedby');
     for (const way of ways.children) way.setAttribute('aria-pressed', String(way.dataset.page === next.id));
     draw(true);
+    // A page that is still fetching what it lists says so, and is drawn again when it has it,
+    // unless something has been typed by then: that is drawn as it is typed.
+    const again = () => {
+      if (page === next && dialog.open) draw(query() === '');
+    };
+    next.ready?.()?.then(again, again);
   }
 
   input.addEventListener('input', () => {

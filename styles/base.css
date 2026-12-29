@@ -43,15 +43,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
   white-space: nowrap;
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
-.btn:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled { opacity: .45; cursor: default; }
+.btn:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text); border-color: var(--line-strong); }
+.btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+/* `aria-disabled` is for a button that can have the focus when there is nothing left for it to
+   do: one that is `disabled` drops the focus it has. */
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .btn.primary {
   background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 600;
 }
 .btn.primary:hover:not(:disabled) { color: var(--accent-ink); filter: brightness(1.07); }
 .btn.ghost { background: transparent; border-color: transparent; }
-.btn.ghost:hover:not(:disabled) { background: var(--bg-3); }
+.btn.ghost:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--bg-3); }
 .btn.icon { width: 30px; padding: 0; }
 .btn[aria-pressed="true"], .btn.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 

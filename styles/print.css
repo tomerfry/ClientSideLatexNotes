@@ -22,7 +22,9 @@
   .topbar, .sidebar, .sidebar-backdrop, .statusbar, .pane-editor, .splitter,
   .preview-notice, .toasts, .menu, .dialog, .drop-target { display: none !important; }
   .preview-scroll { background-image: none !important; }
-  .workspace { display: block; }
+  /* Also from the lessons: what is printed is the note that is open behind them. */
+  .lessons { display: none !important; }
+  .workspace, .app[data-place="lessons"] > .workspace { display: block !important; }
   .workspace > .pane-preview { display: block !important; background: #fff; }
   .preview-scroll { overflow: visible; background: none; }
   .preview-host { min-height: 0; }

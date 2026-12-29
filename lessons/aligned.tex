@@ -1,0 +1,44 @@
+%! title Lines in step
+%! about align sets several lines with their equals signs one under the other.
+%! needs display-math
+A calculation runs over several lines. In \texttt{align}, each line ends
+with \verb|\\|, and an \verb|&| marks the place at which the lines are lined
+up, usually just before the equals sign:
+
+\begin{demo}
+\begin{align}
+  (a + b)^2 &= (a + b)(a + b) \\
+            &= a^2 + 2ab + b^2
+\end{align}
+\end{demo}
+
+Every line gets a number. \verb|\nonumber| at the end of a line leaves its
+number out, and \texttt{align*}, with a star, numbers none of them.
+
+%! start
+Completing the square:
+
+x^2 + 6x + 5 = (x^2 + 6x + 9) - 4 = (x + 3)^2 - 4
+
+%! goal The calculation in an align, on two lines or more
+%! want \begin{align} ... \\ ... \end{align}
+%! hint `\begin{align}`, the lines with `\\` between them, `\end{align}`. No dollars: align is a formula already.
+
+%! goal The lines are lined up at their equals signs
+%! want \begin{align} ... &= ... \\ ... &= ... \end{align}
+%! hint Write `&=` in every line, where the others have theirs.
+
+%! goal No warnings left
+%! clean
+
+%! bonus A third line
+%! want \begin{align} ... \\ ... \\ ... \end{align}
+
+%! solution
+Completing the square:
+\begin{align}
+  x^2 + 6x + 5 &= (x^2 + 6x + 9) - 4 \\
+               &= (x + 3)^2 - 4
+\end{align}
+
+%! done For formulas that are only stacked, with nothing to line up, there is `gather`.

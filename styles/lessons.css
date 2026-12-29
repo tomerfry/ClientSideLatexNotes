@@ -1,0 +1,237 @@
+/* The lessons: the map of them, and the room of one.
+ *
+ * The room takes the place of the notes: the sidebar and the workspace are
+ * put away while it is shown, and so is what in the bars is about a note.
+ * What moves here says that something has happened: a tick is drawn when a
+ * thing that was asked for is there, the path of the map is drawn up to a
+ * lesson that was solved since the map was last seen. Nothing moves for show,
+ * and with motion turned down (base.css) nothing moves at all.
+ */
+
+.lessons {
+  grid-row: 2; grid-column: 1 / -1;
+  display: flex; flex-direction: column;
+  min-width: 0; min-height: 0;
+  background: var(--bg);
+}
+.app[data-place="lessons"] > :is(.sidebar, .sidebar-backdrop, .workspace) { display: none; }
+.app[data-place="lessons"] :is(#sidebar-toggle, #note-menu, #topbar-actions > .segmented) { display: none; }
+.app[data-place="lessons"] :is(#status-problems, #status-saved, #status-unsaved, #status-timing, #status-position, #status-counts) { display: none; }
+#open-lessons { gap: 6px; padding: 0 9px; }
+#open-lessons[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@media (max-width: 620px) {
+  #open-lessons { width: 30px; padding: 0; }
+  #open-lessons > span { display: none; }
+}
+
+.lessons-failed, .lesson-wait {
+  display: grid; place-content: center; justify-items: center; gap: .7rem;
+  padding: 2rem; text-align: center; color: var(--text-dim);
+}
+.lessons-failed { flex: 1; }
+.lessons-failed > b, .lesson-wait > b { font: italic 400 calc(var(--u) * 23)/1.2 var(--font-doc); color: var(--text); }
+.lessons-failed > b, .lesson-wait[data-tone="error"] > b { color: var(--err); }
+.lessons-failed > span, .lesson-wait > span { max-width: 32rem; }
+.lesson-wait-actions { display: flex; gap: 8px; }
+
+/* ── the map ───────────────────────────────────────────────── */
+.lesson-map-host { flex: 1; min-height: 0; overflow: auto; }
+.lesson-map { max-width: 1040px; margin: 0 auto; padding: 30px 28px 72px; outline: none; }
+.map-head { display: grid; gap: 12px; padding-bottom: 24px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+.map-title { margin: 0; font: italic 400 calc(var(--u) * 31)/1.15 var(--font-doc); color: var(--text); }
+.map-about { margin: 0; max-width: 62ch; color: var(--text-dim); }
+.map-progress { display: flex; align-items: center; gap: 12px; }
+.map-meter { flex: 1; max-width: 420px; height: 6px; border-radius: 3px; background: var(--bg-inset); overflow: hidden; }
+.map-meter > span { display: block; width: calc(var(--part) * 100%); height: 100%; border-radius: 3px; background: var(--accent); transition: width .6s var(--ease); }
+.map-count { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.map-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.map-go { gap: 8px; height: 34px; padding: 0 14px; }
+.map-all { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok); }
+
+.map-chapters { display: grid; gap: 30px; }
+.map-chapter-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+.map-chapter-number { min-width: 1.3em; font: italic 400 calc(var(--u) * 24)/1 var(--font-doc); color: var(--accent); }
+.map-chapter-title { margin: 0; font: 600 calc(var(--u) * 16)/1.3 var(--font-ui); color: var(--text); }
+.map-chapter-count { color: var(--text-faint); font-size: calc(var(--u) * 12); font-variant-numeric: tabular-nums; }
+.map-chapter[data-done] .map-chapter-count { color: var(--ok); }
+.map-chapter-about { grid-column: 2 / -1; margin: 2px 0 0; color: var(--text-dim); }
+
+/* A chapter is a path: stones in a row, and a line from each to the next. */
+.map-path {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  margin: 12px 0 0; padding: 0; list-style: none;
+}
+.map-step { position: relative; min-width: 0; }
+/* The way that is not walked yet is a broken line, in a colour that can be seen: what is drawn
+   here says how far one is, so it is drawn to be made out (3 to 1 against what it is on). */
+.map-step:not(:last-child)::after {
+  content: ""; position: absolute; top: 27px; left: 52px; right: -8px; height: 2px;
+  background: repeating-linear-gradient(to right, var(--text-faint) 0 3px, transparent 3px 8px); border-radius: 1px;
+}
+.map-step[data-state="done"]:not(:last-child)::after { background: var(--accent); }
+.map-lesson {
+  position: relative; z-index: 1;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 8px 10px;
+  width: 100%; height: 100%; padding: 9px 12px 10px 8px;
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.map-lesson:hover { background: var(--bg-2); border-color: var(--line); }
+.map-stone {
+  display: grid; place-items: center;
+  width: 36px; height: 36px; border: 2px solid var(--text-faint); border-radius: 50%;
+  background: var(--bg); color: var(--text-dim);
+  font: 600 calc(var(--u) * 13)/1 var(--font-ui); font-variant-numeric: tabular-nums;
+}
+.map-stone .icon-svg { width: 17px; height: 17px; stroke-width: 2.6; }
+.map-step[data-state="done"] .map-stone { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.map-step[data-state="next"] .map-stone { border-color: var(--accent); color: var(--text); animation: map-here 2.4s var(--ease) infinite; }
+.map-words { grid-column: 1 / -1; display: grid; gap: 2px; min-width: 0; }
+.map-name { font-weight: 600; }
+.map-what { color: var(--text-dim); font-size: calc(var(--u) * 12.5); line-height: 1.4; }
+.map-star { position: absolute; top: 6px; left: 34px; color: var(--warn); }
+.map-star .icon-svg { width: 15px; height: 15px; fill: currentColor; }
+/* Solved since the map was last seen: the stone fills, and then the line to the next is drawn. */
+.map-step[data-fresh] .map-stone { animation: map-fill .5s var(--ease) both; }
+.map-step[data-fresh]:not(:last-child)::after { transform-origin: left; animation: map-draw .6s .35s var(--ease) both; }
+@keyframes map-here { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 55% { box-shadow: 0 0 0 7px transparent; } }
+@keyframes map-fill { from { background: var(--bg); color: transparent; transform: scale(.55); } 70% { transform: scale(1.12); } }
+@keyframes map-draw { from { transform: scaleX(0); } }
+@media (max-width: 720px) {
+  .lesson-map { padding: 20px 14px 56px; }
+  /* The path goes down the page. */
+  .map-path { grid-auto-flow: row; }
+  .map-step:not(:last-child)::after {
+    top: 47px; bottom: -9px; left: 26px; right: auto; width: 2px; height: auto;
+    background: repeating-linear-gradient(to bottom, var(--text-faint) 0 3px, transparent 3px 8px);
+  }
+  .map-step[data-fresh]:not(:last-child)::after { transform-origin: top; animation-name: map-draw-down; }
+  .map-lesson { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .map-words { grid-column: 2; padding-top: 2px; }
+}
+@keyframes map-draw-down { from { transform: scaleY(0); } }
+
+/* ── the room ──────────────────────────────────────────────── */
+.lesson { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.lesson-bar {
+  display: flex; align-items: center; gap: 12px;
+  min-width: 0; padding: 7px 10px 7px 8px;
+  background: var(--bg-2); border-bottom: 1px solid var(--line);
+}
+.lesson-back { flex: none; gap: 4px; padding: 0 9px 0 5px; }
+.lesson-head { flex: 1; min-width: 0; }
+.lesson-where { margin: 0; color: var(--text-faint); font-size: calc(var(--u) * 11.5); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lesson-title {
+  margin: 0; outline: none;
+  font: italic 400 calc(var(--u) * 21)/1.25 var(--font-doc); color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lesson-needs { margin: 1px 0 0; color: var(--text-dim); font-size: calc(var(--u) * 12); }
+.lesson-need { padding: 0; background: none; border: 0; color: var(--text); font: inherit; text-decoration: underline var(--accent); text-underline-offset: 2px; cursor: pointer; }
+.lesson-steps { flex: none; display: flex; gap: 2px; }
+.lesson-tabs { flex: none; display: none; gap: 2px; padding: 2px; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-s); }
+.lesson-tab { height: 26px; padding: 0 10px; border: 0; border-radius: 3px; }
+.lesson-tab[aria-selected="true"] { background: var(--bg-3); color: var(--accent); }
+.lesson-tab-count { margin-inline-start: 6px; padding: 0 6px; border-radius: 8px; background: var(--bg-inset); color: var(--text-dim); font-size: .86em; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.lesson-tab-count[data-done] { background: var(--ok); color: var(--bg); }
+
+.lesson-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.lesson-columns { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr); min-height: 0; }
+.lesson-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lesson-guide, .lesson-result { background: var(--paper); }
+.lesson-guide { border-inline-end: 1px solid var(--line); }
+.lesson-result { border-inline-start: 1px solid var(--line); }
+.lesson-middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lesson-write { flex: 1 1 0; min-height: 110px; background: var(--bg); }
+.lesson-write > .cm-editor { flex: 1 1 auto; min-height: 0; }
+.lesson[data-state] .lesson-columns { opacity: .25; }
+.lesson-wait { position: absolute; inset: 0; z-index: 3; }
+
+/* What the lesson asks, under the place where it is written. */
+.lesson-task { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 58%; background: var(--bg-2); border-top: 1px solid var(--line); }
+.task-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px 4px; }
+.task-title { margin: 0; font: 600 calc(var(--u) * 12)/1.3 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.task-count { color: var(--text-faint); font-size: calc(var(--u) * 12); font-variant-numeric: tabular-nums; }
+.lesson-task[data-done] .task-count { color: var(--ok); }
+.task-check { margin-inline-start: auto; height: 24px; gap: 5px; padding: 0 9px; }
+.task-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 12px 8px; }
+.task-goals { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.task-goal { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: start; }
+.task-tick {
+  display: grid; place-items: center; margin-top: 1px;
+  width: 18px; height: 18px; border: 1.5px solid var(--text-faint); border-radius: 50%;
+  color: transparent; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.task-tick .icon-svg { width: 12px; height: 12px; stroke-width: 3; stroke-dasharray: 24; stroke-dashoffset: 24; }
+.task-goal[data-met] .task-tick { background: var(--ok); border-color: var(--ok); color: var(--bg); }
+.task-goal[data-met] .task-tick .icon-svg { stroke-dashoffset: 0; }
+.task-goal[data-met] .task-say { color: var(--text-dim); }
+/* It has just come true: the ring closes and the tick is drawn, once. */
+.task-goal[data-fresh] .task-tick { animation: task-met .5s var(--ease); }
+.task-goal[data-fresh] .task-tick .icon-svg { animation: task-draw .4s .12s var(--ease) both; }
+@keyframes task-met { from { transform: scale(.5); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 60% { transform: scale(1.18); } to { box-shadow: 0 0 0 9px transparent; } }
+@keyframes task-draw { from { stroke-dashoffset: 24; } }
+/* The text has changed since it was looked at: the ticks are of an earlier text, and are drawn
+   as that, a broken ring and a tick that is not filled in. The words stay as readable as they are. */
+.lesson-task[data-stale] .task-tick { border-style: dashed; }
+.lesson-task[data-stale] .task-goal[data-met] .task-tick { background: transparent; color: var(--ok); }
+.task-say { margin: 0; line-height: 1.45; }
+.task-say code, .task-hints code, .task-solved code { padding: 0 .25em; background: var(--bg-inset); border-radius: 3px; font: .92em var(--font-mono); }
+.task-times { margin-inline-start: .4em; padding: 0 .45em; border-radius: 8px; background: var(--bg-inset); color: var(--text-dim); font-size: .88em; font-variant-numeric: tabular-nums; }
+.task-hints { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.task-hints > li { padding: 3px 8px; border-inline-start: 2px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--text); font-size: calc(var(--u) * 12.5); line-height: 1.45; animation: task-hint var(--dur) var(--ease); }
+@keyframes task-hint { from { opacity: 0; transform: translateY(-3px); } }
+.task-beyond-head { display: flex; align-items: center; gap: 6px; margin: 11px 0 6px; font: 600 calc(var(--u) * 11.5)/1.3 var(--font-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); }
+.task-beyond-head .icon-svg { width: 13px; height: 13px; }
+.task-solved { margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); border-radius: var(--radius); background: color-mix(in srgb, var(--ok) 9%, transparent); animation: task-solved .45s var(--ease); }
+@keyframes task-solved { from { opacity: 0; transform: translateY(6px); } }
+.task-solved-title { display: flex; align-items: center; gap: 8px; margin: 0; font: italic 400 calc(var(--u) * 19)/1.2 var(--font-doc); color: var(--ok); }
+.task-seal { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ok); color: var(--bg); }
+.task-seal .icon-svg { width: 14px; height: 14px; stroke-width: 3; }
+.task-solved-text { margin: 6px 0 0; line-height: 1.5; }
+.task-solved-stars { margin: 4px 0 0; color: var(--text-dim); font-size: calc(var(--u) * 12.5); }
+.task-solved-stars[data-starred] { color: var(--warn); }
+.task-solved-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+.task-next { gap: 6px; }
+.task-answer { margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.task-answer-title { margin: 0 0 6px; color: var(--text-dim); font-size: calc(var(--u) * 12); }
+.task-answer-text { margin: 0 0 8px; padding: 8px 10px; max-height: 12rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-s); font: calc(var(--u) * 12.5)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-answer .btn { gap: 6px; }
+.task-actions { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 5px 8px; border-top: 1px solid var(--line); }
+.task-actions .btn { gap: 6px; height: 28px; padding: 0 9px; }
+.rich-math { display: inline-block; }
+
+/* Two columns: the lesson and its result take turns beside the text. */
+@media (max-width: 1180px) {
+  .lesson-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .lesson-tabs { display: flex; }
+  .lesson-tab[data-tab="write"] { display: none; }
+  .lesson-guide, .lesson-result { grid-column: 1; grid-row: 1; border-inline: 0; border-inline-end: 1px solid var(--line); }
+  .lesson-middle { grid-column: 2; grid-row: 1; }
+  .lesson[data-tab="see"] .lesson-guide, .lesson:not([data-tab="see"]) .lesson-result { display: none; }
+}
+/* One column: a part at a time. */
+@media (max-width: 760px) {
+  .lesson-columns { grid-template-columns: minmax(0, 1fr); }
+  .lesson-tab[data-tab="write"] { display: inline-flex; }
+  .lesson-guide, .lesson-result, .lesson-middle { grid-column: 1; border-inline: 0; }
+  .lesson[data-tab="read"] :is(.lesson-middle, .lesson-result),
+  .lesson[data-tab="write"] :is(.lesson-guide, .lesson-result),
+  .lesson[data-tab="see"] :is(.lesson-guide, .lesson-middle) { display: none; }
+  .lesson[data-tab="see"] .lesson-result, .lesson[data-tab="read"] .lesson-guide { display: flex; }
+  .lesson-bar { flex-wrap: wrap; gap: 6px 8px; }
+  .lesson-back > span, .lesson-where { display: none; }
+  .lesson-back { padding: 0; width: 30px; }
+  .lesson-tabs { order: 5; flex: 1 0 100%; }
+  .lesson-tab { flex: 1; }
+  /* No room for a long title on one line, and nowhere else to read it: it takes the lines it needs. */
+  .lesson-title { font-size: calc(var(--u) * 18); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+}
+/* One part at a time on a screen that is low as well (a phone on its side): the text and what is
+   asked scroll as one, since there is no room for each to scroll by itself. */
+@media (max-width: 760px) and (max-height: 520px) {
+  .lesson-middle { overflow-y: auto; }
+  .lesson-write { flex: 1 0 7.5rem; min-height: 0; }
+  .lesson-task { flex: none; max-height: none; }
+  .task-body { overflow: visible; }
+}

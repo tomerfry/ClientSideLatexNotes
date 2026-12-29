@@ -1091,6 +1091,7 @@ _environments("layout", TEXT, [
     ("flushright", 2, "lines aligned on the right"),
     ("quotation", 2, "a long quotation, indented on both sides"),
     ("verse", 1, "poetry"),
+    ("demo", 1, "LaTeX as it is typed, next to what it gives: for notes about LaTeX"),
     ("minipage", 2, "a box of text with its own width", "{${1:0.48\\linewidth}}", "\t${2}"),
     ("multicols", 2, "text in several columns", "{${1:2}}", "\t${2}", "", "multicol"),
     ("document", 2, "the body of a LaTeX document; a note in Lemma does not need it"),

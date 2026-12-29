@@ -1,0 +1,34 @@
+%! title Footnotes and links
+%! about An aside at the foot of the note, and a way out to the web.
+%! needs emphasis
+\verb|\footnote{...}| moves an aside out of the sentence. LaTeX numbers it
+and prints it at the foot of the note: look for this one at the foot of this
+column.
+
+\begin{demo}
+Fermat's last theorem\footnote{Proved by Andrew Wiles in 1994.} is easy to state.
+\end{demo}
+
+\verb|\url{...}| prints an address that can be followed, and
+\verb|\href{address}{text}| makes a link of any text:
+
+\begin{demo}
+See \url{https://www.latex-project.org} or
+\href{https://katex.org}{the KaTeX site}.
+\end{demo}
+
+%! start
+Lemma typesets formulas with KaTeX (see https://katex.org) and runs its engine in Python (which is compiled to run in the browser).
+
+%! goal A footnote
+%! want \footnote{...}
+%! hint Either of the two asides in parentheses will do: `\footnote{...}` right after the word it belongs to, with no space before it.
+
+%! goal A link
+%! want \url{...}
+%! hint `\url{https://katex.org}` prints the address; `\href{https://katex.org}{KaTeX}` makes the word the link.
+
+%! solution
+Lemma typesets formulas with \href{https://katex.org}{KaTeX} and runs its engine in Python\footnote{Which is compiled to run in the browser.}.
+
+%! done A footnote may hold anything a sentence can: a formula, a link, a reference.

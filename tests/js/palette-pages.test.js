@@ -1,4 +1,4 @@
-/* What the palette lists: commands, notes, headings, themes, settings. */
+/* What the palette lists: commands, notes, headings, themes, settings, lessons. */
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -6,11 +6,13 @@ import { test } from 'node:test';
 import { COMMANDS } from '../../src/app/command-list.js';
 import { createCommands } from '../../src/app/commands.js';
 import {
-  commandsPage, createRecent, helpPage, notesPage, outlineLabel, outlinePage, settingsPage, themesPage,
+  commandsPage, createRecent, helpPage, lessonsPage, notesPage, outlineLabel, outlinePage, settingsPage, themesPage,
 } from '../../src/app/palette-pages.js';
 import { THEMES } from '../../src/app/themes.js';
 import { SCHEMA } from '../../src/core/settings-schema.js';
 import { Settings } from '../../src/core/settings.js';
+import { createCourse } from '../../src/lessons/course.js';
+import { createProgress } from '../../src/lessons/progress.js';
 import { Library } from '../../src/notes/library.js';
 import { MemoryStore } from '../../src/notes/store.js';
 
@@ -358,4 +360,85 @@ test('what can be typed is listed, and leads to its page', () => {
   all[1].run();
   assert.deepEqual(went, ['commands']);
   assert.deepEqual(labels(help.find('head')), ['Headings of this note']);
+});
+
+test('the lessons are listed in the order of the course once they are fetched, and found by what they teach', async () => {
+  const lesson = (title, about) => `%! title ${title}\n%! about ${about}\nWords.\n%! goal G\n%! want x\n%! solution\nx\n`;
+  const index = {
+    title: 'A course',
+    chapters: [
+      { id: 'one', title: 'Formulas', lessons: ['frac', 'roots'] },
+      { id: 'two', title: 'Structure', lessons: ['lists'] },
+    ],
+  };
+  const files = { frac: lesson('Fractions with `\\frac`', 'One thing over another: $a/b$.'), roots: lesson('Roots', 'A radical sign.'), lists: lesson('Lists', 'Items, bulleted or numbered.') };
+  const progress = createProgress({ storage: memory() });
+  let course = null;
+  let fetched = 0;
+  let fails = true;
+  const opened = [];
+  const page = lessonsPage({
+    course: () => course,
+    load: async () => {
+      fetched += 1;
+      await null;           // as a fetch does: not there at once
+      if (fails) throw new Error('offline');
+      course = createCourse(index, files);
+      return course;
+    },
+    progress,
+    open: (id) => opened.push(id),
+  });
+
+  // Not fetched yet: nothing to list, and the page says why. When the fetching fails it says that.
+  assert.deepEqual([page.find(''), page.first(), page.empty], [[], null, 'Fetching the lessons\u2026']);
+  await page.ready();
+  assert.deepEqual([fetched, page.find(''), page.empty], [1, [], 'The lessons could not be loaded. Are you online?']);
+  // Shown again, it tries again.
+  fails = false;
+  const waiting = page.ready();
+  assert.equal(page.empty, 'Fetching the lessons\u2026');
+  await waiting;
+  assert.equal(page.ready(), null, 'there is nothing to wait for any more');
+  assert.equal(fetched, 2);
+
+  // All of them, under their chapters, named without the marks of code and formulas.
+  const all = page.find('');
+  assert.deepEqual(all.map((item) => [item.id, item.label, item.heading, item.icon]), [
+    ['frac', 'Fractions with \\frac', 'Formulas', 'blank'],
+    ['roots', 'Roots', 'Formulas', 'blank'],
+    ['lists', 'Lists', 'Structure', 'blank'],
+  ]);
+  assert.equal(all[0].detail, 'One thing over another: a/b.');
+  assert.equal(page.empty, 'No lesson is called that.');
+  // The one to begin on is the one to go on with; a solved one has its tick.
+  assert.equal(page.first(), 'frac');
+  progress.solve('frac');
+  progress.last = 'frac';
+  assert.equal(page.first(), 'roots');
+  assert.deepEqual(page.find('').map((item) => item.icon), ['check', 'blank', 'blank']);
+  progress.solve('roots');
+  progress.solve('lists');
+  assert.equal(page.first(), null, 'every one is solved: the list begins at its top');
+
+  // By its name first, then by what it teaches or by its chapter.
+  assert.deepEqual(labels(page.find('root')), ['Roots']);
+  assert.deepEqual(page.find('root')[0].ranges, [[0, 4]]);
+  assert.deepEqual(labels(page.find('radical')), ['Roots']);
+  assert.deepEqual(labels(page.find('bulleted')), ['Lists']);
+  assert.deepEqual(labels(page.find('formulas')), ['Fractions with \\frac', 'Roots'], 'by the chapter');
+  // A word of its name with a word of what it teaches, or of its chapter; and what of the name was typed is marked.
+  assert.deepEqual(labels(page.find('roots radical')), ['Roots']);
+  assert.deepEqual(page.find('roots radical')[0].ranges, [[0, 5]]);
+  assert.deepEqual(labels(page.find('formulas fractions')), ['Fractions with \\frac']);
+  assert.deepEqual(labels(page.find('numbered lists')), ['Lists']);
+  // The words begin with what was typed: "rad" is the radical, "ical" is nothing.
+  assert.deepEqual(labels(page.find('rad')), ['Roots']);
+  assert.deepEqual(page.find('ical'), []);
+  assert.deepEqual(page.find('roots zzz'), []);
+  assert.deepEqual(page.find('zzz'), []);
+  assert.equal(page.find('radical')[0].heading, undefined, 'what is found is not under chapters');
+  // Choosing one opens it.
+  page.find('lists')[0].run();
+  assert.deepEqual(opened, ['lists']);
 });

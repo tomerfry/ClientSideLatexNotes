@@ -2,7 +2,7 @@
  * letters. The palette itself (src/ui/palette.js) knows nothing of commands
  * or notes; a page here says what there is and what choosing it does.
  *
- *   page  { id, prefix, name, short, placeholder, empty, find(query), first(), leave() }
+ *   page  { id, prefix, name, short, placeholder, empty, find(query), first(), leave(), ready() }
  *
  *     prefix   the character the field begins with on this page: '>' for
  *              commands, '@' for headings, '' for the page that needs none.
@@ -14,6 +14,10 @@
  *     leave    called when the page is left, however, and when nothing is
  *              found on it: a theme that was only being looked at is taken
  *              off again
+ *     ready    for a page that has to fetch what it lists: called when the
+ *              page is shown; a promise, if it is not there yet (the page
+ *              is drawn again when it settles), and until then `find` has
+ *              nothing and `empty` says why
  *
  *   item  { id, label, ranges, detail, hint, icon, heading, depth, dir, run, preview }
  *
@@ -25,6 +29,7 @@
  */
 
 import { timeAgo } from '../core/util.js';
+import { richText } from '../lessons/rich.js';
 import { nameOf } from '../notes/library.js';
 import { fuzzy, rank } from './fuzzy.js';
 import { describeValue, matchesSetting, searchWords } from './settings-view.js';
@@ -81,6 +86,12 @@ function alsoBy(query, words, name = '') {
   return ranges.filter(([from], index) => index === 0 || from >= ranges[index - 1][1]);
 }
 
+/* Those of `items` that are found so, as surestFirst() takes them: what of the name was typed is marked. */
+const foundAlso = (query, items, wordsOfItem, nameOfItem) => items.flatMap((item) => {
+  const ranges = alsoBy(query, wordsOfItem(item), nameOfItem(item));
+  return ranges ? [{ item, ranges: ranges.length > 0 ? ranges : undefined }] : [];
+});
+
 /*
  * What was found, the surest first. `named` is what rank() found in the names. Those in which
  * every word that was typed stands in one piece come first; then `others`, which were found by
@@ -132,10 +143,7 @@ export function commandsPage({ commands, recent }) {
       const named = rank(query, all, (command) => command.title);
       // By what the same thing is called elsewhere ("preview" for the note, as the layout's buttons say), or by its
       // group, alone or together with words of its name.
-      const other = all.flatMap((command) => {
-        const ranges = alsoBy(query, `${command.words ?? ''} ${command.group}`, command.title);
-        return ranges ? [{ item: command, ranges: ranges.length > 0 ? ranges : undefined }] : [];
-      });
+      const other = foundAlso(query, all, (command) => `${command.words ?? ''} ${command.group}`, (command) => command.title);
       return surestFirst(named, other, (command) => command.id).map(({ item: command, ranges }) => item(command, { ranges, detail: command.group }));
     },
   };
@@ -253,6 +261,50 @@ export function themesPage({ settings, appearance, prefersDark = () => true }) {
       }));
       if (query.trim() === '') return items;
       return rank(query, items, (entry) => entry.label).map(({ item: entry, ranges }) => ({ ...entry, ranges }));
+    },
+  };
+}
+
+/**
+ * Every lesson, in the order of the course, under its chapter; a tick by those that are solved.
+ * `course()` is the course if it has been fetched (null if not) and `load()` fetches it;
+ * `progress` knows what is solved; `open(id)` shows a lesson.
+ */
+export function lessonsPage({ course, load, progress, open }) {
+  let failed = false;
+  const item = (lesson, extra = {}) => ({
+    id: lesson.id,
+    label: richText(lesson.title),
+    detail: richText(lesson.about),
+    icon: progress.isDone(lesson.id) ? 'check' : 'blank',
+    run: () => open(lesson.id),
+    ...extra,
+  });
+  return {
+    id: 'lessons',
+    prefix: null,
+    name: 'Lesson',
+    placeholder: 'A lesson, by its name or by what it teaches',
+    get empty() {
+      if (course()) return 'No lesson is called that.';
+      return failed ? 'The lessons could not be loaded. Are you online?' : 'Fetching the lessons\u2026';
+    },
+    ready() {
+      if (course()) return null;
+      failed = false;
+      return load().then(() => {}, () => {
+        failed = true;
+      });
+    },
+    // The one to go on with.
+    first: () => course()?.nextUp((id) => progress.isDone(id), progress.last) ?? null,
+    find(query) {
+      const lessons = (course()?.chapters ?? []).flatMap((chapter) => chapter.lessons.map((lesson) => ({ ...lesson, chapter: chapter.title })));
+      if (query.trim() === '') return lessons.map((lesson) => item(lesson, { heading: lesson.chapter }));
+      const named = rank(query, lessons, (lesson) => richText(lesson.title));
+      // By what it teaches, or by its chapter, alone or together with words of its name.
+      const other = foundAlso(query, lessons, (lesson) => `${richText(lesson.about)} ${lesson.chapter}`, (lesson) => richText(lesson.title));
+      return surestFirst(named, other, (lesson) => lesson.id).map(({ item: lesson, ranges }) => item(lesson, { ranges }));
     },
   };
 }

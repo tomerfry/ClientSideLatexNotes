@@ -54,7 +54,7 @@ mathtools (`\DeclarePairedDelimiter\abs{\lvert}{\rvert}` and
 | `mathDefs` | `\def…` for every user macro, for the math renderer. |
 | `diagnostics` | `[{severity, code, message, from, to, line, col, hint?}]`, sorted by position. |
 | `outline` | Sections and theorems: `{level, kind, title, html, number, id, pos, line}`. |
-| `labels` | `{key: {kind, num, id, title, line, pos}}`. |
+| `labels` | `{key: {kind, num, id, title, line, pos, what?}}`: what each `\label` names. `what` is the kind of theorem it stands in (`lemma`, `definition`, …), by what the environment is declared as. A label written into the argument of a heading or of a caption names that heading, figure or table, as one written after it does. |
 | `macros`, `environments`, `bib` | The names the note defines. |
 | `title`, `stats` | A display title; words, formulas, lines, compile time. |
 | `language`, `dir` | The language the note is in where its text begins (`en` or `he`), and the direction of the note as a whole (`ltr` or `rtl`): the one a block with no letters of its own is written in. |
@@ -275,6 +275,45 @@ those can make one file read as another), no name Windows keeps for itself
 (`con`, `nul`, `com1`…), at most 80 characters, and two notes of one title
 get `Title` and `Title (2)` whatever the case of their letters.
 
+## Lessons
+
+`lessons.py` reads a lesson from its file and says whether a note has what a
+lesson asks for. How a lesson is written, and what a goal can ask, is on
+[the lessons' page](lessons.md); three functions of `api.py` are what the
+browser calls.
+
+| Function | What it gives |
+|---|---|
+| `read_lessons(files_json)` | The lessons in a list of `[name, text]`, as a list: `{id, title, about, needs, intro, start, solution, done, goals, problems}`. A goal is `{say, hints, bonus?}` and the keys that say how it is met. What could not be read is in `problems`, with its line; a file that cannot be read at all is a lesson with nothing but that |
+| `compile_lesson(source, goals_json, options_json)` | The result of `compile_note`, and in it `lesson: {goals: [{met, found}], done}`. Both are of one reading of the text, so what is ticked is what is shown, and a lesson costs no more than a note: `compile_source(source, options, read)` shows what it has parsed to `read` before it renders it, and the checker looks there. `found` is how often a goal's pattern was found (or how many words or paragraphs there are, where a goal asks for a number of them). If the checker itself fails, nothing is met, `lesson.failed` says why, and the page is there all the same |
+| `compile_aside(source, options_json)` | As `compile_note`, for a text that is shown beside the one being written: the text of a lesson, or one of its examples. The suggestions of the editor go on as they were: they are about what is being written |
+
+A goal's pattern is LaTeX, and is read by the parser that reads the note. It
+is then looked for in what the note *is*: blocks by their kind, words with
+their styles, formulas as nested groups of tokens from which what says
+nothing (spacing, sizes of delimiters, braces around one thing) is taken out,
+in which a sign typed as it looks and KaTeX's own shorthand are the commands
+they stand for (a test holds that list against the bundled KaTeX), and in
+which the note's own commands are followed to what they stand for. Which of
+the note's commands a formula was written with is kept beside it, for a goal
+that asks for a formula written with one. A pattern is read once and kept.
+
+The checker is bounded like the rest of the engine: a note's own commands are
+written out until 4 000 tokens have come of them and twelve deep, and are
+left as they stand after that; braces are followed 48 deep; a formula of more
+than 4 000 tokens is not compared. Past a limit a goal may go unmet. Nothing
+is raised, and nothing takes long.
+
+The `demo` environment is part of the language, not of the lessons: it prints
+what was typed and, beside it, what that gives, and any note may use it.
+
+```html
+<div class="env env-demo">
+  <pre class="demo-source" dir="ltr"><code>…as it was typed…</code></pre>
+  <div class="demo-result">…what it gives…</div>
+</div>
+```
+
 ## Behaviour on bad input
 
 A note is broken most of the time while it is being typed, so:
@@ -328,3 +367,8 @@ file that is no zip, a damaged member, an archive that unpacks into more than
 the limits allow, one that lists more than a library could hold (and one
 that says so only in its second end record), members that fail at their last
 byte, an encrypted member, a manifest that lies.
+
+`test_lessons.py` asks the checker about every kind of goal, in the many ways
+LaTeX has of writing one thing, and then reads every lesson that comes with
+Lemma: each has to be readable, to compile cleanly, to be solved by its own
+answer and not before ([the full list](lessons.md#what-the-tests-ask-of-every-lesson)).

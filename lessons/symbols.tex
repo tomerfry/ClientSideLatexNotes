@@ -1,0 +1,43 @@
+%! title Symbols
+%! about Greek letters, relations, arrows: every symbol has a name.
+%! needs inline-math
+Symbols that are not on the keyboard are commands, named for what they are:
+
+\begin{demo}
+$\alpha, \beta, \gamma, \Gamma, \pi, \varepsilon$
+
+$a \le b$, \quad $x \ne y$, \quad $x \in A$, \quad $A \subset B$
+
+$f \colon A \to B$, \quad $n \to \infty$, \quad $p \implies q$
+
+$\mathbb{N} \subset \mathbb{Z} \subset \mathbb{Q} \subset \mathbb{R}$
+\end{demo}
+
+You need not know the names by heart. Type a backslash and a few letters of
+what you are after, and Lemma lists what there is, each with its symbol:
+\verb|\eps| finds $\varepsilon$, and \verb|\inf| finds $\infty$.
+
+Some symbols type themselves. In a formula, \verb|->| becomes \verb|\to| and
+\verb|<=| becomes \verb|\le|.
+
+%! start
+For every epsilon > 0 there is a natural number N such that |a_n - a| < epsilon for all n >= N.
+
+%! goal $\varepsilon > 0$, with the Greek letter
+%! want $\varepsilon > 0$
+%! hint The letter is `\varepsilon` (or `\epsilon`, its other shape).
+
+%! goal “A natural number N”, said in symbols: $N \in \mathbb{N}$
+%! want $N \in \mathbb{N}$
+%! hint “Is an element of” is `\in`, and the set of natural numbers is `\mathbb{N}`.
+
+%! goal The inequality $|a_n - a| < \varepsilon$
+%! want $|a_n - a| < \varepsilon$
+
+%! goal The range $n \ge N$
+%! want $n \ge N$
+
+%! solution
+For every $\varepsilon > 0$ there is an $N \in \mathbb{N}$ such that $|a_n - a| < \varepsilon$ for all $n \ge N$.
+
+%! done That sentence is the definition of a limit, and you have typed it the way a textbook prints it.

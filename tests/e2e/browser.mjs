@@ -128,6 +128,11 @@ async function prepare(browserContext, before = null) {
   await browserContext.addInitScript((pyodideUrl) => {
     const stored = JSON.parse(localStorage.getItem('lemma.settings') || '{}');
     localStorage.setItem('lemma.settings', JSON.stringify({ ...stored, 'engine.pyodideUrl': pyodideUrl }));
+    // An error that is no exception (an observer that changed sizes while sizes were being told)
+    // is an event of the window and nothing else. Said on the console, it is a complaint like any.
+    addEventListener('error', (event) => {
+      if (!event.error) console.error(`error event: ${event.message}`);
+    });
   }, `${origin}/pyodide/`);
   if (before) await browserContext.addInitScript(before);
   return browserContext;
@@ -1195,7 +1200,7 @@ try {
     assert.equal(await tab.evaluate(() => document.activeElement.classList.contains('settings-search')), true, 'ready to search');
     const all = await app((lemma) => lemma.settings.schema.map((def) => def.key));
     assert.deepEqual(await shown(), all, 'a row for every setting, in the order of the schema');
-    assert.deepEqual(await tab.locator('.settings-cat > span:first-child').allInnerTexts(), ['Appearance', 'Editor', 'Autocomplete', 'Keys', 'Preview', 'Document', 'Layout', 'Notes', 'Engine']);
+    assert.deepEqual(await tab.locator('.settings-cat > span:first-child').allInnerTexts(), ['Appearance', 'Editor', 'Autocomplete', 'Keys', 'Preview', 'Document', 'Layout', 'Notes', 'Lessons', 'Engine']);
     assert.equal(await tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), 'Appearance');
     // Every control has a name: its label, or one of its own.
     const unnamed = await dialog.locator('input:not([type="hidden"]), select, textarea, button').evaluateAll((controls) => controls
@@ -2598,7 +2603,7 @@ try {
     // Every command that can run but the one that opened the list, under its group, with its key beside it.
     const there = await app((lemma) => lemma.commands.list().filter((command) => command.enabled?.() !== false).length);
     assert.equal((await palette.labels()).length, there - 1);
-    assert.deepEqual(await tab.locator('.palette-heading').allTextContents(), ['Go to', 'This note', 'All notes', 'The window', 'Editing', 'Finding', 'Folding']);
+    assert.deepEqual(await tab.locator('.palette-heading').allTextContents(), ['Go to', 'This note', 'All notes', 'Lessons', 'The window', 'Editing', 'Finding', 'Folding']);
     assert.equal(await tab.locator('.palette-item', { hasText: 'Print, or save as PDF' }).locator('kbd').innerText(), 'Ctrl+P');
     assert.equal(await tab.locator('.palette-item', { hasText: 'Empty the trash' }).count(), 0, 'there is nothing in the trash to empty');
     // The field is what the keys go to; it says which option is the active one.
@@ -2739,7 +2744,7 @@ try {
     assert.equal(await tab.locator('.palette-name').isVisible(), false);
     assert.equal(await theme(), 'monokai', 'the theme that was only looked at is gone with its page');
     await palette.field.fill('?');
-    assert.deepEqual(await palette.labels(), ['Notes', 'Commands', 'Headings of this note', 'Theme', 'Setting']);
+    assert.deepEqual(await palette.labels(), ['Notes', 'Commands', 'Headings of this note', 'Theme', 'Setting', 'Lesson']);
     await tab.locator('.palette-item', { hasText: 'Setting' }).click();
     assert.equal(await tab.locator('.palette-name').innerText(), 'Setting');
     // A setting is found by its name, and the settings open at it.
@@ -3433,9 +3438,618 @@ try {
     await visitor.close();
   });
 
+  /* ── the lessons ────────────────────────────────────────── */
+  const lessonsOf = (tab) => {
+    const room = (read) => tab.evaluate(`(${read})(globalThis.lemma.room)`);
+    const guide = tab.locator('.lesson-guide .preview-host');
+    return {
+      room,
+      guide,
+      map: tab.locator('.lesson-map'),
+      place: () => tab.evaluate(() => document.querySelector('#app').dataset.place),
+      hash: () => tab.evaluate(() => location.hash),
+      text: () => room((lessons) => lessons.editor.text),
+      asked: tab.locator('.task-goals:not(.task-beyond) .task-goal'),
+      beyond: tab.locator('.task-beyond .task-goal'),
+      met: () => tab.locator('.task-goal').evaluateAll((goals) => goals.map((goal) => goal.hasAttribute('data-met'))),
+      count: () => tab.locator('.task-count').textContent(),
+      said: () => tab.locator('.lesson > .spoken').textContent(),
+      kept: () => tab.evaluate(() => JSON.parse(localStorage.getItem('lemma.lessons') ?? '{}')),
+      act: (name) => tab.locator(`.task-actions [data-action="${name}"]`),
+      shownParts: () => tab.locator('.lesson-pane, .lesson-task').evaluateAll((parts) => parts.filter((part) => part.getClientRects().length > 0).map((part) => part.className.replace('lesson-pane ', ''))),
+      tabs: () => tab.locator('.lesson-tab').evaluateAll((tabs) => tabs.filter((one) => one.getClientRects().length > 0).map((one) => `${one.firstElementChild.textContent}${one.getAttribute('aria-selected') === 'true' ? '*' : ''}`)),
+      /* A lesson, with its text typeset and its exercise checked once. */
+      async open(id) {
+        await tab.evaluate((lesson) => { location.hash = `#/lesson/${lesson}`; }, id);
+        await this.ready(id);
+      },
+      async ready(id) {
+        await tab.waitForFunction((lesson) => {
+          const lessons = globalThis.lemma.room;
+          const page = document.querySelector('.lesson-guide .preview-host')?.shadowRoot.querySelector('.page');
+          return lessons.current === lesson && !document.querySelector('.lesson').dataset.state
+            && page && page.querySelectorAll('.doc > *').length > 0 && page.querySelectorAll('.tex:not(.tex-done)').length === 0 && !page.classList.contains('stale')
+            && document.querySelector('.task-count').textContent !== '' && lessons.editor.text !== '';
+        }, id, { timeout: BOOT_TIMEOUT });
+      },
+    };
+  };
+
+  await step('the lessons: all of them on a map, one opened from it, its examples changed and put back, what it asks ticked as it is written', async () => {
+    const { visitor, tab } = await visit();
+    const lessons = lessonsOf(tab);
+    const note = await lessons.hash();
+    await tab.locator('#open-lessons').click();
+    await lessons.map.locator('.map-lesson').first().waitFor({ timeout: STEP_TIMEOUT });
+    assert.deepEqual([await lessons.place(), await lessons.hash(), await tab.title()], ['lessons', '#/lessons', 'Lessons \u2014 Lemma']);
+    assert.equal(await tab.locator('#open-lessons').getAttribute('aria-pressed'), 'true');
+    // What is about a note is put away: its panes, its menu, the switch between them.
+    for (const gone of ['.workspace', '#sidebar-toggle', '#note-menu', '#topbar-actions > .segmented', '#status-position']) {
+      assert.equal(await tab.locator(gone).isVisible(), false, gone);
+    }
+    assert.deepEqual([await lessons.map.locator('.map-chapter').count(), await lessons.map.locator('.map-lesson').count()], [8, 24]);
+    assert.equal(await lessons.map.locator('.map-count').textContent(), '0 of 24');
+    assert.equal((await lessons.map.locator('.map-go').textContent()).trim(), 'Begin: Your first words');
+    assert.equal(await lessons.map.locator('.map-step[data-state="next"] .map-lesson').getAttribute('data-lesson'), 'first-words');
+    assert.equal(await lessons.map.locator('.map-forget').count(), 0, 'nothing to forget yet');
+    // The arrows walk the lessons, through the chapters.
+    await lessons.map.locator('.map-lesson').first().focus();
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home']) await tab.keyboard.press(key);
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.lesson), 'first-words');
+    await picture2(tab, 'lessons-map');
+
+    await lessons.map.locator('.map-go').click();
+    await lessons.ready('first-words');
+    assert.deepEqual([await lessons.hash(), await tab.title()], ['#/lesson/first-words', 'Your first words \u2014 Lessons \u2014 Lemma']);
+    assert.equal(await tab.locator('.lesson-where').textContent(), 'Words \u00b7 lesson 1 of 24');
+    assert.deepEqual([await lessons.asked.count(), await lessons.beyond.count(), await lessons.count()], [1, 1, '0 of 1']);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.lesson-write') !== null), true, 'the cursor is where the exercise is written');
+    assert.equal(await tab.locator('[data-step="previous"]').isDisabled(), true);
+    assert.equal(await tab.locator('.task-solved').isVisible(), false);
+
+    // An example of the lesson is a field: what it gives follows what is typed in it.
+    const demo = lessons.guide.locator('.env-demo').first();
+    const field = demo.locator('textarea.demo-edit');
+    const result = demo.locator('.demo-result');
+    assert.equal(await lessons.guide.locator('.env-demo[data-live]').count(), await lessons.guide.locator('.env-demo').count());
+    const was = { source: await field.inputValue(), result: await result.innerText() };
+    assert.equal(await demo.locator('.demo-reset').isVisible(), false);
+    await field.fill('Half is $\\frac{1}{2}$.');
+    await until(() => result.innerText(), (text) => text.startsWith('Half is'), 'the example to follow');
+    assert.equal(await result.locator('.katex').count(), 1);
+    assert.equal(await demo.getAttribute('data-changed'), '');
+    // A mistake in it is said under it, and counts for nothing.
+    await field.fill('\\frac{1}{');
+    await until(() => demo.locator('.demo-problem').isVisible(), Boolean, 'the problem of the example to be said');
+    assert.match(await demo.locator('.demo-problem').textContent(), /never closed/);
+    await demo.locator('.demo-reset').click();
+    await until(() => result.innerText(), (text) => text === was.result, 'the example as it was');
+    assert.deepEqual([await field.inputValue(), await demo.locator('.demo-reset').isVisible(), await demo.locator('.demo-problem').isVisible()], [was.source, false, false]);
+    assert.deepEqual(await lessons.met(), [false, false], 'an example solves nothing');
+
+    // What the lesson asks is ticked when it is there, however it got there.
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.type('A second one.');
+    await until(lessons.met, ([first]) => first, 'the second paragraph to be seen');
+    assert.deepEqual([await lessons.met(), await lessons.count()], [[true, false], '1 of 1']);
+    await tab.locator('.task-solved').waitFor({ timeout: STEP_TIMEOUT });
+    assert.match(await lessons.said(), /^Solved: Your first words\./);
+    assert.match(await tab.locator('.task-solved-stars').textContent(), /0 of 1 so far/);
+    assert.equal((await tab.locator('.task-next').textContent()).trim(), 'Next: Emphasis');
+    assert.deepEqual((await lessons.kept()).done['first-words'].helped, false);
+    await picture2(tab, 'lesson-solved');
+    // And what lies beyond it: twenty words.
+    await tab.keyboard.type(' It goes on and on with a few more words, until there are twenty of them in the note.');
+    await until(lessons.met, ([, second]) => second, 'the twenty words to be counted');
+    await until(() => lessons.kept(), (kept) => kept.done['first-words'].starred === true, 'the star to be kept');
+    assert.match(await tab.locator('.task-solved-stars').textContent(), /a star/);
+
+    // On to the next one; and the map knows what was done.
+    await tab.locator('.task-next').click();
+    await lessons.ready('emphasis');
+    assert.equal(await lessons.hash(), '#/lesson/emphasis');
+    assert.equal(await tab.locator('[data-step="previous"]').isDisabled(), false);
+    await tab.locator('.lesson-back').click();
+    await lessons.map.locator('.map-lesson').first().waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await lessons.hash(), '#/lessons');
+    assert.equal(await lessons.map.locator('.map-count').textContent(), '1 of 24');
+    assert.equal((await lessons.map.locator('.map-go').textContent()).trim(), 'Go on: Emphasis');
+    assert.deepEqual(await lessons.map.locator('.map-step').evaluateAll((steps) => steps.slice(0, 3).map((one) => one.dataset.state)), ['done', 'next', 'open']);
+    assert.equal(await lessons.map.locator('.map-step[data-state="done"] .map-star').count(), 1);
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.lesson), 'emphasis', 'the focus is on the lesson that was left');
+    // Out again: the note, as it was.
+    await tab.locator('#open-lessons').click();
+    await until(lessons.place, (place) => place === 'notes', 'the notes to be shown');
+    assert.deepEqual([await lessons.hash(), await tab.locator('#open-lessons').getAttribute('aria-pressed'), await tab.locator('.workspace').isVisible()], [note, 'false', true]);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('#pane-editor') !== null), true);
+    await visitor.close();
+  });
+
+  await step('a lesson gives its hints one at a time and its answer when asked; what was written in it is there after a reload, until it is begun again', async () => {
+    const { visitor, tab } = await visit();
+    const lessons = lessonsOf(tab);
+    await lessons.open('fractions-roots');
+    const start = await lessons.text();
+    // Hints: for the first thing that is not there yet, one more with every asking.
+    assert.equal((await lessons.act('hint').textContent()).trim(), 'Hint');
+    await lessons.act('hint').click();
+    assert.equal(await tab.locator('.task-hints li').count(), 1);
+    assert.match(await lessons.said(), /^Hint: /);
+    assert.equal(await lessons.asked.first().locator('.task-hints li').count(), 1, 'it is the hint of the first goal');
+    assert.equal((await lessons.act('hint').textContent()).trim(), 'Another hint');
+    await lessons.act('hint').click();
+    assert.equal(await tab.locator('.task-hints li').count(), 2);
+    assert.equal((await lessons.kept()).done?.['fractions-roots'], undefined, 'a hint solves nothing');
+    // When the last one is given the button has nothing more to give, and still has the focus.
+    for (let given = 2; await lessons.act('hint').getAttribute('aria-disabled') !== 'true'; given += 1) {
+      assert.ok(given < 12, 'the hints come to an end');
+      await lessons.act('hint').click();
+    }
+    const hintsGiven = await tab.locator('.task-hints li').count();
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.action), 'hint');
+    assert.equal(await lessons.room((room) => room.run('hint')), false);
+    assert.equal(await tab.locator('.task-hints li').count(), hintsGiven);
+
+    // The answer: shown when asked, put in the editor when asked, and taken back by Undo.
+    assert.equal(await tab.locator('.task-answer').isVisible(), false);
+    await lessons.act('answer').click();
+    assert.deepEqual([await tab.locator('.task-answer').isVisible(), await lessons.act('answer').getAttribute('aria-expanded')], [true, 'true']);
+    // It stands before its button: whoever asked with the button is taken to it, and Tab goes on from there.
+    assert.equal(await tab.evaluate(() => document.activeElement.className), 'task-answer-text');
+    await tab.keyboard.press('Tab');
+    assert.equal(await tab.evaluate(() => document.activeElement.textContent), 'Put it in the editor');
+    const answer = await tab.locator('.task-answer-text').textContent();
+    assert.notEqual(answer.trim(), start.trim());
+    await tab.locator('.task-answer .btn').click();
+    await tab.locator('.task-solved').waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await lessons.text(), answer);
+    assert.deepEqual([await tab.locator('.task-answer').isVisible(), await tab.evaluate(() => document.activeElement.closest('.lesson-write') !== null)], [false, true]);
+    assert.deepEqual((await lessons.met()).slice(0, 3), [true, true, true]);
+    assert.equal((await lessons.kept()).done['fractions-roots'].helped, true, 'solved, with a look at the answer');
+    await tab.keyboard.press('Control+z');
+    await until(lessons.text, (text) => text === start, 'Undo to take the answer back');
+    await until(lessons.met, (met) => met.every((one) => !one), 'the ticks to go');
+    assert.equal(await tab.locator('.task-solved').isVisible(), false);
+    assert.equal(Boolean((await lessons.kept()).done['fractions-roots']), true, 'what was solved once stays solved');
+
+    // What is written in a lesson is kept, and is there on the next visit.
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.type(' And a word of my own.');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['fractions-roots']?.endsWith('And a word of my own.'), 'what was written to be kept');
+    await tab.reload();
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    await lessons.ready('fractions-roots');
+    assert.equal(await lessons.text(), `${start} And a word of my own.`);
+    assert.equal(await lessons.place(), 'lessons');
+    // Begun again: asked first, since something would be lost.
+    await lessons.act('reset').click();
+    const question = tab.locator('dialog.dialog:not(.settings)');
+    await question.waitFor({ timeout: STEP_TIMEOUT });
+    // Asked for again while it is being asked: there is one question.
+    await tab.evaluate(() => {
+      globalThis.lemma.room.run('reset');
+      globalThis.lemma.commands.run('lesson.reset');
+    });
+    await tab.waitForTimeout(150);
+    assert.equal(await question.count(), 1);
+    await question.locator('.btn', { hasText: 'Cancel' }).click();
+    assert.equal(await lessons.text(), `${start} And a word of my own.`);
+    await lessons.act('reset').click();
+    await question.locator('.btn', { hasText: 'Start over' }).click();
+    await until(lessons.text, (text) => text === start, 'the lesson as it began');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['fractions-roots'] === undefined, 'what was written to be dropped');
+    // With nothing of one's own in it there is nothing to ask.
+    await lessons.act('reset').click();
+    await tab.waitForTimeout(150);
+    assert.equal(await question.count(), 0);
+
+    // Another tab that has the lesson open: each shows what is written in the other, so neither
+    // puts an older text back; and one that writes nothing takes nothing away when it goes.
+    const idle = listen(await visitor.newPage());
+    await idle.goto(`${origin}${BASE}#/lesson/fractions-roots`);
+    await lessonsOf(idle).ready('fractions-roots');
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.type(' Kept.');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['fractions-roots'] === `${start} Kept.`, 'what was written to be kept');
+    await until(lessonsOf(idle).text, (text) => text === `${start} Kept.`, 'the other tab to show what was written here');
+    await idle.locator('.lesson-write .cm-content').click();
+    await idle.keyboard.press('Control+End');
+    await idle.keyboard.type(' There.');
+    await until(lessons.text, (text) => text === `${start} Kept. There.`, 'this tab to show what was written there');
+    // What came from there is not this tab's to undo: Undo takes back what was typed here.
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+z');
+    await until(lessons.text, (text) => text === `${start} There.`, 'Undo to take back what was typed here');
+    await tab.keyboard.press('Control+y');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['fractions-roots'] === `${start} Kept. There.`, 'what was written to be kept');
+    await until(lessonsOf(idle).text, (text) => text === `${start} Kept. There.`, 'both tabs to show the same');
+    // Two windows side by side: the one that is left keeps what was written in it at once, so
+    // what is typed in the other a moment later is typed after it, and not instead of it.
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.type(' One.');
+    await tab.evaluate(() => { dispatchEvent(new Event('blur')); });
+    await until(lessonsOf(idle).text, (text) => text === `${start} Kept. There. One.`, 'the window beside it to show what was written here');
+    await idle.keyboard.press('Control+End');
+    await idle.keyboard.type(' Two.');
+    await until(lessons.text, (text) => text === `${start} Kept. There. One. Two.`, 'this window to show what was written there');
+    await tab.evaluate(() => { globalThis.lemma.room.editor.replaceText(globalThis.lemma.room.editor.text.replace(' One. Two.', '')); });
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['fractions-roots'] === `${start} Kept. There.`, 'what was written to be kept');
+    await until(lessonsOf(idle).text, (text) => text === `${start} Kept. There.`, 'both tabs to show the same');
+    await idle.evaluate(() => {
+      dispatchEvent(new Event('pagehide'));
+    });
+    await idle.close();
+    assert.equal((await lessons.kept()).drafts['fractions-roots'], `${start} Kept. There.`);
+
+    // Not kept, where that is turned off: what is typed from then on is written nowhere, and the
+    // lesson opens as it came. (What was kept before is not thrown away by a setting.)
+    await tab.evaluate(() => { globalThis.lemma.settings.set('lessons.drafts', false); });
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.type('x');
+    await tab.waitForTimeout(900);
+    assert.equal((await lessons.kept()).drafts['fractions-roots'], `${start} Kept. There.`);
+    await tab.locator('.lesson-back').click();
+    await lessons.map.locator('.map-lesson[data-lesson="fractions-roots"]').click();
+    await lessons.ready('fractions-roots');
+    assert.equal(await lessons.text(), start);
+    await visitor.close();
+  });
+
+  await step('the lessons have addresses: Back and Forward go between the note, the map and a lesson, a visit can begin at one, and what is a note\u2019s is not done there', async () => {
+    const { visitor, tab, app } = await visit();
+    const lessons = lessonsOf(tab);
+    const palette = paletteOf(tab);
+    const heard = await watchKeys(tab);
+    await tab.locator('.cm-content').first().click();
+    const note = await lessons.hash();
+    // In by its key; a lesson; and back the way one came.
+    await tab.keyboard.press('Control+Alt+l');
+    await lessons.map.locator('.map-lesson').first().waitFor({ timeout: STEP_TIMEOUT });
+    await lessons.map.locator('.map-lesson[data-lesson="emphasis"]').click();
+    await lessons.ready('emphasis');
+    await tab.goBack();
+    await until(lessons.hash, (hash) => hash === '#/lessons', 'Back to lead to the map');
+    await lessons.map.locator('.map-lesson').first().waitFor({ timeout: STEP_TIMEOUT });
+    await tab.goBack();
+    await until(lessons.place, (place) => place === 'notes', 'Back to lead to the note');
+    assert.equal(await lessons.hash(), note);
+    await tab.goForward();
+    await tab.goForward();
+    await lessons.ready('emphasis');
+    assert.deepEqual([await lessons.hash(), await lessons.place()], ['#/lesson/emphasis', 'lessons']);
+    // The key leads out, and in again to the lesson one was in, as it was left: the hint that
+    // was given, the example that was being tried, the cursor, and what Undo knows.
+    await lessons.act('hint').click();
+    const tried = lessons.guide.locator('.env-demo textarea.demo-edit').first();
+    await tried.fill('Tried \\emph{out}.');
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+Home');
+    await tab.keyboard.type('Mine. ');
+    const left = { text: await lessons.text(), cursor: await lessons.room((room) => room.editor.cursor) };
+    await tab.keyboard.press('Control+Alt+l');
+    await until(lessons.place, (place) => place === 'notes', 'the key to lead out');
+    assert.equal(await lessons.hash(), note);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('#pane-editor') !== null), true, 'the cursor is in the note');
+    await tab.keyboard.press('Control+Alt+l');
+    await lessons.ready('emphasis');
+    assert.equal(await lessons.hash(), '#/lesson/emphasis');
+    assert.deepEqual({ text: await lessons.text(), cursor: await lessons.room((room) => room.editor.cursor) }, left);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.lesson-write') !== null), true, 'the cursor is in the lesson again');
+    assert.deepEqual([await tab.locator('.task-hints li').count(), await tried.inputValue()], [1, 'Tried \\emph{out}.']);
+    await tab.keyboard.press('Control+z');
+    await until(lessons.text, (text) => text === left.text.slice('Mine. '.length), 'Undo to know what was typed before the lesson was left');
+
+    // What is about the note is not offered in a lesson, and its key does nothing: also not to the browser.
+    await tab.evaluate(() => { globalThis.print = () => { globalThis.printed = true; }; });
+    await heard();
+    await tab.keyboard.press('Control+p');
+    assert.deepEqual(await heard(), ['p: the page\u2019s']);
+    assert.equal(await tab.evaluate(() => globalThis.printed ?? false), false);
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('print');
+    assert.equal((await palette.labels()).includes('Print, or save as PDF'), false);
+    await palette.field.fill('>hint');
+    assert.equal(await palette.active(), 'Give a hint for this lesson');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    assert.equal(await tab.locator('.task-hints li').count(), 2);
+    // A command of the source goes to the source of the lesson.
+    const before = await lessons.text();
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+Home');
+    await tab.keyboard.press('F1');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.type('delete the line');
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await until(lessons.text, (text) => text === before.slice(before.indexOf('\n') + 1), 'the first line of the lesson to be deleted');
+    assert.equal(await app((lemma) => lemma.editor.text.length > 0), true, 'and nothing of the note');
+
+    // Every lesson is in the palette, the one to go on with first in hand.
+    await tab.evaluate(() => { globalThis.lemma.commands.run('palette.lessons'); });
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await until(palette.labels, (labels) => labels.length === 24, 'the lessons to be listed');
+    assert.equal(await palette.active(), 'Emphasis');
+    await tab.keyboard.type('integr');
+    assert.deepEqual(await palette.labels(), ['Sums, integrals, limits']);
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await lessons.ready('sums-integrals');
+    // "Go to a note" leads out of the lessons, and so does a search in all the notes: to the note, and its address.
+    await tab.keyboard.press('Control+o');
+    await palette.open.waitFor({ timeout: STEP_TIMEOUT });
+    await tab.keyboard.press('Enter');
+    await palette.closed();
+    await until(lessons.place, (place) => place === 'notes', 'a note to be shown');
+    await tab.goBack();
+    await lessons.ready('sums-integrals');
+    await tab.evaluate(() => { globalThis.lemma.commands.run('notes.search'); });
+    await until(lessons.place, (place) => place === 'notes', 'the notes to be shown for the search');
+    assert.equal(await lessons.hash(), note);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.sidebar') !== null), true, 'ready to search');
+
+    // An address as somebody may type it, with capitals and a slash at its end, leads to the lesson.
+    await tab.evaluate(() => { location.hash = '#/lesson/Sums-Integrals/'; });
+    await lessons.ready('sums-integrals');
+    assert.equal(await lessons.place(), 'lessons');
+    // A lesson there is not: all of them, and their address. An address that is nothing: the note.
+    await tab.evaluate(() => { location.hash = '#/lesson/no-such-lesson'; });
+    await lessons.map.locator('.map-lesson').first().waitFor({ timeout: STEP_TIMEOUT });
+    await until(lessons.hash, (hash) => hash === '#/lessons', 'the address of all the lessons');
+    await tab.evaluate(() => { location.hash = '#/nowhere'; });
+    await until(lessons.place, (place) => place === 'notes', 'the note to be shown');
+    assert.equal(await lessons.hash(), note);
+    // A visit that begins at a lesson shows the lesson, and the note is there behind it.
+    await tab.goto(`${origin}${BASE}#/lesson/lists`);
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    await lessons.ready('lists');
+    assert.deepEqual([await lessons.hash(), await lessons.place(), await tab.title()], ['#/lesson/lists', 'lessons', 'Lists \u2014 Lessons \u2014 Lemma']);
+    await tab.waitForTimeout(600);       // the note behind it is compiled meanwhile, and does not take the title
+    assert.equal(await tab.title(), 'Lists \u2014 Lessons \u2014 Lemma');
+    await tab.locator('#open-lessons').click();
+    await until(lessons.place, (place) => place === 'notes', 'the notes to be shown');
+    assert.equal(await tab.locator('.preview-host .doc > *').first().isVisible(), true);
+    await visitor.close();
+  });
+
+  await step('a lesson on a narrow screen is read, written and seen one part at a time; with checking as you type off it is checked when asked; another tab\u2019s work shows on the map', async () => {
+    const { visitor, tab } = await visit({ width: 390, height: 800 });
+    const lessons = lessonsOf(tab);
+    await lessons.open('lists');
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [['Lesson*', 'Write', 'Result'], ['lesson-guide']]);
+    assert.equal(await tab.evaluate(() => document.activeElement.id), 'lesson-title', 'the lesson is read first: no keyboard comes up');
+    const fits = () => tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.equal(await fits(), 0);
+    // Each tab says which part it shows, and that part is a tab's panel here.
+    const panels = () => tab.locator('.lesson-tab').evaluateAll((tabs) => tabs.map((one) => document.getElementById(one.getAttribute('aria-controls')).getAttribute('role')));
+    assert.deepEqual(await panels(), ['tabpanel', 'tabpanel', 'tabpanel']);
+    // What is asked is out of sight while the lesson is read: the tab that leads to it says how far it has come.
+    const tabCount = tab.locator('.lesson-tab[data-tab="write"] .lesson-tab-count');
+    assert.deepEqual([await tabCount.isVisible(), await tabCount.textContent(), await tab.locator('.lesson-tab[data-tab="write"]').getAttribute('aria-label')], [true, '0/1', 'Write: 0 of 1 done']);
+    await tab.locator('.lesson-tab[data-tab="write"]').click();
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [['Lesson', 'Write*', 'Result'], ['lesson-write', 'lesson-task']]);
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.lesson-write') !== null), true);
+    // The arrows go from tab to tab.
+    await tab.locator('.lesson-tab[data-tab="write"]').focus();
+    await tab.keyboard.press('ArrowRight');
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [['Lesson', 'Write', 'Result*'], ['lesson-result']]);
+    await tab.keyboard.press('ArrowRight');
+    assert.deepEqual(await lessons.tabs(), ['Lesson*', 'Write', 'Result']);
+    assert.equal(await fits(), 0);
+    await picture2(tab, 'lesson-narrow');
+    // The bar of the lesson, and the bar of the application over it, are on the screen.
+    const off = await tab.locator('.topbar button, .lesson-bar button').evaluateAll((buttons) => buttons
+      .filter((button) => button.getClientRects().length > 0 && (button.getBoundingClientRect().left < 0 || button.getBoundingClientRect().right > innerWidth))
+      .map((button) => button.id || button.textContent));
+    assert.deepEqual(off, []);
+    // A hint asked for by its command while the lesson is read: the part where it is given is
+    // shown, and it is said, from a place that is there whichever part is shown.
+    await tab.evaluate(() => { globalThis.lemma.commands.run('lesson.hint'); });
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [['Lesson', 'Write*', 'Result'], ['lesson-write', 'lesson-task']]);
+    assert.equal(await tab.locator('.task-hints li').first().isVisible(), true);
+    assert.match(await lessons.said(), /^Hint: /);
+    await tab.locator('.lesson-tab[data-tab="see"]').click();
+    assert.equal(await tab.locator('.lesson > .spoken').evaluate((told) => told.getClientRects().length > 0), true);
+    await tab.evaluate(() => { globalThis.lemma.commands.run('lesson.answer'); });
+    assert.deepEqual([await lessons.tabs(), await tab.locator('.task-answer').isVisible()], [['Lesson', 'Write*', 'Result'], true]);
+    await tab.evaluate(() => { globalThis.lemma.commands.run('lesson.answer'); });
+
+    // Narrower still: the lines of an example break anew, and its field is as tall as they need.
+    await lessons.open('tables');
+    const example = lessons.guide.locator('textarea.demo-edit').first();
+    const heights = () => example.evaluate((field) => [field.clientHeight, field.scrollHeight]);
+    const [at390] = await heights();
+    await tab.setViewportSize({ width: 320, height: 800 });
+    await until(heights, ([shown, needed]) => shown === needed && shown > at390, 'the field of the example to grow with its lines');
+    assert.equal(await fits(), 0);
+    await tab.setViewportSize({ width: 390, height: 800 });
+    await until(heights, ([shown, needed]) => shown === needed && shown === at390, 'the field of the example to be as it was');
+    // A title that is longer than the screen is wide takes the lines it needs: it is cut nowhere.
+    await lessons.open('title-contents');
+    await tab.setViewportSize({ width: 320, height: 800 });
+    assert.deepEqual(await tab.locator('.lesson-title').evaluate((title) => [title.textContent, title.scrollWidth <= title.clientWidth]), ['A title and a table of contents', true]);
+    assert.equal(await fits(), 0);
+    // A screen that is low as well (a phone on its side): the text and what is asked scroll as
+    // one, what is asked is there in full, and nothing is drawn under the bar at the foot.
+    await tab.setViewportSize({ width: 640, height: 360 });
+    await tab.locator('.lesson-tab[data-tab="write"]').click();
+    await lessons.act('reset').scrollIntoViewIfNeeded();
+    assert.deepEqual(await tab.evaluate(() => {
+      const goals = document.querySelector('.task-body');
+      const foot = document.querySelector('.statusbar').getBoundingClientRect().top;
+      return [goals.scrollHeight - goals.clientHeight, document.querySelector('.task-actions [data-action="reset"]').getBoundingClientRect().bottom <= foot + 0.5];
+    }), [0, true]);
+    await tab.setViewportSize({ width: 390, height: 800 });
+    await lessons.open('lists');
+
+    // Wider: the text is always there, and the lesson and its result take turns beside it. The
+    // part for writing alone, which was chosen, is no part any more.
+    await tab.locator('.lesson-tab[data-tab="write"]').click();
+    await tab.setViewportSize({ width: 1000, height: 800 });
+    await until(lessons.tabs, (tabs) => tabs.join() === 'Lesson*,Result', 'the lesson to be beside the text');
+    assert.deepEqual([await lessons.shownParts(), await panels()], [['lesson-guide', 'lesson-write', 'lesson-task'], ['tabpanel', null, 'tabpanel']]);
+    await tab.locator('.lesson-tab[data-tab="see"]').click();
+    assert.deepEqual(await lessons.shownParts(), ['lesson-write', 'lesson-task', 'lesson-result']);
+    // From the result to the place in the text that made it: the result stays where it is, and
+    // its tab stays the one that is chosen and that Tab reaches.
+    await tab.locator('.lesson-result .preview-host .doc > *').first().dblclick();
+    await until(() => tab.evaluate(() => document.activeElement.closest('.lesson-write') !== null), Boolean, 'the cursor to be in the text');
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [['Lesson', 'Result*'], ['lesson-write', 'lesson-task', 'lesson-result']]);
+    assert.deepEqual(await tab.locator('.lesson-tab').evaluateAll((tabs) => tabs.filter((one) => one.getClientRects().length > 0).map((one) => one.tabIndex)), [-1, 0]);
+    // Wide: all three, and no tabs.
+    await tab.setViewportSize({ width: 1400, height: 800 });
+    await until(panels, (roles) => roles.every((role) => role === null), 'the parts to be parts of the page');
+    assert.deepEqual([await lessons.tabs(), await lessons.shownParts()], [[], ['lesson-guide', 'lesson-write', 'lesson-task', 'lesson-result']]);
+
+    // Not checked while typing: the button, or the key of "Compile now", checks.
+    await tab.evaluate(() => { globalThis.lemma.settings.set('lessons.live', false); });
+    assert.equal(await tab.locator('.task-check').isVisible(), true);
+    await lessons.act('answer').click();
+    await tab.locator('.task-answer .btn').click();
+    await tab.waitForTimeout(900);
+    assert.deepEqual([(await lessons.met())[0], await tab.locator('.lesson-task').getAttribute('data-stale')], [false, '']);
+    await tab.locator('.task-check').click();
+    await until(lessons.met, ([first]) => first, 'the Check button to check');
+    assert.equal(await tab.locator('.lesson-task').getAttribute('data-stale'), null);
+    assert.deepEqual([await tabCount.textContent(), await tab.locator('.lesson-tab[data-tab="write"]').getAttribute('aria-label')], ['\u2713', 'Write: solved']);
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+z');
+    await tab.keyboard.press('Control+Enter');
+    await until(lessons.met, ([first]) => !first, 'Ctrl+Enter to check');
+    await tab.evaluate(() => { globalThis.lemma.settings.reset('lessons.live'); });
+    assert.equal(await tab.locator('.task-check').isVisible(), false);
+
+    // Another tab on the map sees what this one solved, and both forget together.
+    const other = listen(await visitor.newPage());
+    await other.goto(`${origin}${BASE}#/lessons`);
+    await other.locator('.lesson-map .map-lesson').first().waitFor({ timeout: BOOT_TIMEOUT });
+    assert.equal(await other.locator('.map-count').textContent(), '1 of 24');
+    await lessons.open('first-words');
+    const began = await lessons.text();
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.type('Two.');
+    await tab.locator('.task-solved').waitFor({ timeout: STEP_TIMEOUT });
+    await until(() => other.locator('.map-count').textContent(), (count) => count === '2 of 24', 'the other tab to hear of it');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['first-words'] !== undefined, 'what was written to be kept');
+    // The map is drawn again for what another tab did: the focus stays on the button it was on.
+    await other.locator('.map-forget').focus();
+    await tab.keyboard.type(' It goes on and on with a few more words, until there are twenty of them in the note.');
+    await until(() => other.locator('.map-step[data-state="done"] .map-star').count(), (stars) => stars === 1, 'the other tab to hear of the star');
+    assert.equal(await other.evaluate(() => document.activeElement.className), 'btn ghost map-forget');
+    await until(() => lessons.kept(), (kept) => kept.drafts?.['first-words']?.endsWith('in the note.'), 'what was written to be kept');
+    await other.locator('.map-forget').click();
+    const question = other.locator('dialog.dialog:not(.settings)');
+    await question.locator('.btn', { hasText: 'Forget it' }).click();
+    await until(() => other.locator('.map-count').textContent(), (count) => count === '0 of 24', 'everything to be forgotten');
+    assert.equal(await other.locator('.map-forget').count(), 0);
+    assert.equal(await other.evaluate(() => document.activeElement.dataset.lesson), 'first-words', 'the focus is on the lesson to begin with');
+    assert.deepEqual(await other.evaluate(() => JSON.parse(localStorage.getItem('lemma.lessons')).done), {});
+    // The lesson that is open here is as it began, as was asked there; and what is drawn again
+    // for a look at the answer is no lesson solved.
+    await until(lessons.text, (text) => text === began, 'the lesson to be as it began');
+    await until(lessons.met, (met) => met.every((one) => !one), 'the ticks to go');
+    assert.match(await lessons.said(), /^Not done any more: /);
+    await lessons.act('answer').click();
+    await tab.waitForTimeout(300);
+    assert.deepEqual((await lessons.kept()).done, {});
+    // Solved again, and forgotten from elsewhere while the other tab has the focus on its button
+    // to forget: the button goes with what there was to forget, and the focus is on the one to begin with.
+    await tab.locator('.lesson-write .cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.type('Two.');
+    await until(() => other.locator('.map-forget').count(), (count) => count === 1, 'the other tab to hear of it');
+    await other.locator('.map-forget').focus();
+    await tab.evaluate(() => { globalThis.lemma.progress.reset(); });
+    await until(() => other.locator('.map-forget').count(), (count) => count === 0, 'the other tab to hear that it was forgotten');
+    assert.equal(await other.evaluate(() => document.activeElement.classList.contains('map-go')), true);
+    await visitor.close();
+  });
+
+  await step('a lesson solved after a look at the answer is not solved alone by opening it again; an engine that stops is said in the lesson, and what was written meanwhile is looked at when it runs; a lesson left while it opens is the one to come back to', async () => {
+    const { visitor, tab } = await visit();
+    const lessons = lessonsOf(tab);
+    await lessons.open('emphasis');
+    await lessons.act('answer').click();
+    const answer = await tab.locator('.task-answer-text').textContent();
+    await tab.locator('.task-answer .btn').click();
+    await tab.locator('.task-solved').waitFor({ timeout: STEP_TIMEOUT });
+    await until(() => lessons.kept(), (kept) => kept.drafts?.emphasis === answer && kept.seen?.emphasis === true, 'the text to be kept as one written after a look at the answer');
+    assert.equal((await lessons.kept()).done.emphasis.helped, true);
+    // Opened again, from the map and after a reload. Nothing was done: nothing is said or drawn
+    // as new, and the lesson is not solved alone for it.
+    const solvedGoals = () => until(lessons.met, (met) => met[0] && met[1], 'the text that was kept to be looked at');
+    await tab.locator('.lesson-back').click();
+    const stone = lessons.map.locator('.map-lesson[data-lesson="emphasis"]');
+    await stone.waitFor({ timeout: STEP_TIMEOUT });
+    assert.match(await stone.locator('.spoken').textContent(), /Solved, after a look at the answer/);
+    await stone.click();
+    await lessons.ready('emphasis');
+    await solvedGoals();
+    assert.deepEqual([(await lessons.kept()).done.emphasis.helped, await lessons.said(), await tab.locator('.task-goal[data-fresh]').count()], [true, '', 0]);
+    await tab.reload();
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    await lessons.ready('emphasis');
+    await solvedGoals();
+    assert.deepEqual([(await lessons.kept()).done.emphasis.helped, await lessons.said()], [true, '']);
+    // Begun again, and written without a look at the answer: solved alone, and said as it comes true.
+    await lessons.act('reset').click();
+    await tab.locator('dialog.dialog:not(.settings) .btn', { hasText: 'Start over' }).click();
+    await until(lessons.met, (met) => met.every((one) => !one), 'the lesson as it began');
+    await tab.evaluate((text) => { globalThis.lemma.room.editor.replaceText(text); }, answer);
+    await until(() => lessons.kept(), (kept) => kept.done.emphasis.helped === false, 'the lesson to be solved alone');
+    assert.match(await lessons.said(), /^Done: .+ 2 of 2\.$/);
+    await until(() => lessons.kept(), (kept) => kept.drafts?.emphasis === answer, 'the text to be kept');
+    assert.equal((await lessons.kept()).seen?.emphasis, undefined);
+    // What is no longer there is said too.
+    await tab.evaluate(() => { globalThis.lemma.room.editor.replaceText(globalThis.lemma.room.editor.text.replace('\\emph', '\\textup')); });
+    await until(lessons.met, (met) => !met[0], 'the tick to go');
+    assert.match(await lessons.said(), /^Not done any more: .+ 1 of 2\.$/);
+
+    // The engine stops while a lesson is open. It is said where the result would be, the ticks
+    // are marked as those of an earlier text, and when it runs again the text is looked at.
+    await lessons.open('inline-math');
+    const solution = await tab.locator('.task-answer-text').textContent();
+    const saidBefore = complaints.length;
+    await tab.evaluate(() => { globalThis.lemma.engine.start({ pyodideUrl: `${location.origin}/pyodide/missing/` }).catch(() => {}); });
+    const stopped = tab.locator('.lesson-result .preview-notice');
+    await stopped.getByText('The Python engine is not running').waitFor({ timeout: STEP_TIMEOUT });
+    // The runtime that is not there is the point of this; nothing else is to be said meanwhile.
+    assert.deepEqual(complaints.splice(saidBefore).filter((line) => !line.includes('/pyodide/missing/') && !line.includes('Failed to load resource')), []);
+    await tab.evaluate((text) => { globalThis.lemma.room.editor.replaceText(text); }, solution);
+    await until(() => tab.locator('.lesson-task').getAttribute('data-stale'), (stale) => stale === '', 'the ticks to be marked as those of an earlier text');
+    assert.deepEqual(await lessons.met(), [false, false, false]);
+    await stopped.getByRole('button', { name: 'Start it again' }).click();
+    await tab.locator('.task-solved').waitFor({ timeout: BOOT_TIMEOUT });
+    assert.deepEqual([await lessons.met(), await tab.locator('.lesson-task').getAttribute('data-stale'), await stopped.isVisible()], [[true, true, true], null, false]);
+
+    // A lesson that is left for the notes while it still opens is the one to come back to.
+    const late = listen(await visitor.newPage());
+    const there = lessonsOf(late);
+    await late.goto(`${origin}${BASE}#/lesson/symbols`);
+    await late.locator('.lesson[data-state="loading"]').waitFor({ timeout: STEP_TIMEOUT });
+    await late.evaluate(() => { globalThis.lemma.commands.run('lessons.open'); });
+    await until(there.place, (place) => place === 'notes', 'the notes to be shown');
+    await engineReadyIn(late);
+    await late.evaluate(() => { globalThis.lemma.commands.run('lessons.open'); });
+    await there.ready('symbols');
+    assert.deepEqual([await there.hash(), await there.place()], ['#/lesson/symbols', 'lessons']);
+    await visitor.close();
+  });
+
   await step('the top bar fits a narrow phone: nothing of it is off the screen, and no button is squeezed', async () => {
     const { visitor, tab } = await visit({ width: 320, height: 640 });
-    for (const width of [320, 344, 360, 390, 420, 421]) {
+    for (const width of [320, 344, 360, 361, 390, 420, 421, 460, 461]) {
       await tab.setViewportSize({ width, height: 640 });
       const { wider, off, squeezed, brand } = await tab.evaluate(() => {
         const box = (element) => element.getBoundingClientRect();
@@ -3451,7 +4065,7 @@ try {
       assert.equal(wider, 0, `${width} px: the page is as wide as the screen`);
       assert.deepEqual(off, [], `${width} px: every button is on the screen`);
       assert.deepEqual(squeezed, [], `${width} px: no button is squeezed`);
-      assert.equal(brand, width > 420, `${width} px: the name is written where there is room for it`);
+      assert.equal(brand, width > 460, `${width} px: the name is written where there is room for it`);
     }
     await visitor.close();
   });

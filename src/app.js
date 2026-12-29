@@ -3,6 +3,11 @@
  *   library ──a note──▶ editor ──text──▶ compiler ──▶ engine (Python, in a worker)
  *      ▲                  │  ▲                            │ blocks + problems
  *      └────── text ──────┘  └── problems, cursor ◀── preview ◀┘
+ *
+ * There are two places: the notes, and the lessons (src/ui/lesson-room.js),
+ * which have an editor and pages of their own and ask the same engine. One of
+ * the two is shown; the address of the page says which (#/note/…, #/lessons,
+ * #/lesson/…), so that Back leads from one to the other.
  */
 
 import { Transaction, nextDiagnostic } from '../vendor/codemirror/codemirror.js';
@@ -12,7 +17,7 @@ import { createCommands } from './app/commands.js';
 import { LiveCompiler } from './app/compiler.js';
 import { dropDraft, loadDraft } from './app/draft.js';
 import {
-  commandsPage, createRecent, helpPage, notesPage, outlinePage, settingsPage, themesPage,
+  commandsPage, createRecent, helpPage, lessonsPage, notesPage, outlinePage, settingsPage, themesPage,
 } from './app/palette-pages.js';
 import { AUTO, THEMES } from './app/themes.js';
 import { createTransfer } from './app/transfer.js';
@@ -24,11 +29,15 @@ import { isolate } from './core/util.js';
 import { createCompletion } from './editor/completion.js';
 import { createEditor } from './editor/editor.js';
 import { EngineClient } from './engine/client.js';
+import { loadCourse } from './lessons/course.js';
+import { PROGRESS_KEY, createProgress } from './lessons/progress.js';
+import { lessonRoute, routeOf } from './lessons/task.js';
 import { Library, nameOf, storageJournal, tabChannel } from './notes/library.js';
 import { MemoryStore, openNoteStore } from './notes/store.js';
 import { Preview } from './preview/preview.js';
 import { confirmDialog } from './ui/dialog.js';
 import { icon } from './ui/icons.js';
+import { createLessonRoom } from './ui/lesson-room.js';
 import { openMenu } from './ui/menu.js';
 import { createNotesPanel } from './ui/notes-panel.js';
 import { createOutlinePanel } from './ui/outline-panel.js';
@@ -193,6 +202,8 @@ export async function startApp(root) {
 
   let shown = null;          // { result, snapshot, math } for what the preview shows
   let compiler = null;
+  let room = null;           // the lessons: made further down, when there is what they are made of
+  let away = null;           // where the note was, in its source and on its page, when it was left for the lessons
 
   const showProblems = (list) => {
     editor.setDiagnostics(shown.snapshot.id, list);
@@ -279,6 +290,11 @@ export async function startApp(root) {
     const note = library.get(current);
     return result?.title || (note ? nameOf(note) : '');
   };
+  /* What the page is called: after the lesson, in the lessons; after the note, in the notes. */
+  const showTitle = () => {
+    const name = room?.isOpen ? room.title() : titleOf(shown?.result);
+    document.title = name ? `${name} \u2014 Lemma` : DEFAULT_TITLE;
+  };
 
   compiler = new LiveCompiler({
     engine,
@@ -294,7 +310,7 @@ export async function startApp(root) {
       outline.update(result.outline, result.dir);
       outline.setActive(editor.mapBack(snapshot.id, editor.cursor));
       if (!result.crashed) library.setTitle(current, result.title);   // a note is called what its text says
-      document.title = titleOf(result) ? `${titleOf(result)} \u2014 Lemma` : DEFAULT_TITLE;
+      showTitle();
       if (result.crashed) console.error('The engine failed on this note:\n', result.trace);
     },
     onError: (error) => {
@@ -320,13 +336,19 @@ export async function startApp(root) {
     globalThis.history[history === 'replace' ? 'replaceState' : 'pushState'](null, '', route);
   };
 
-  /** Show a note in the editor. `history`: 'push' (a step Back returns from), 'replace', or 'none'. */
-  function openNote(id, { focus = true, history = 'push' } = {}) {
+  /**
+   * Show a note in the editor. `history`: 'push' (a step Back returns from), 'replace', or 'none'.
+   * Whoever is in the lessons is taken to the notes by it, unless it is `behind`: then the note
+   * is changed where it is not seen, and the lesson stays.
+   */
+  function openNote(id, { focus = true, history = 'push', behind = false } = {}) {
     const note = usable(id);
     if (!note) return false;
+    const unseen = behind && room.isOpen;
     if (note.id !== current) {
       const left = library.get(current);
       places.set(current, editor.place);
+      away = null;            // what was kept of the place in a note is not the place in another
       current = note.id;
       compiler.reset();
       shown = null;
@@ -343,9 +365,11 @@ export async function startApp(root) {
         library.remove(left.id);
       }
     }
-    remember(note.id, history);
+    remember(note.id, unseen ? 'none' : history);
     notes.setCurrent(note.id);
-    document.title = `${nameOf(note)} \u2014 Lemma`;
+    if (unseen) return true;
+    leaveLessons();
+    showTitle();
     sidebar.chosen();
     if (focus) editor.focus();
     return true;
@@ -367,7 +391,7 @@ export async function startApp(root) {
     showSaveState();
     if (!ids.includes(current)) return;
     const note = usable(current);
-    if (!note) openAnother({ focus: false, history: 'replace' });        // thrown away, here or in another tab
+    if (!note) openAnother({ focus: false, history: 'replace', behind: true });        // thrown away, here or in another tab
     else if (origin === 'remote' && note.text !== editor.text) editor.syncText(note.text);
   });
   library.on('saved', showSaveState);
@@ -487,7 +511,68 @@ export async function startApp(root) {
     ],
   });
 
-  /* ── the palette: a field that finds a note, a command, a heading, a theme, a setting ── */
+  /* ── the lessons: the other place there is ──────────────── */
+  const progress = createProgress({ storage });
+  // What was solved in another tab is solved in this one.
+  addEventListener('storage', (event) => {
+    if (event.storageArea === storage && (event.key === null || event.key === PROGRESS_KEY)) progress.reload();
+  });
+  const lessonsButton = h('button', { class: 'btn ghost', id: 'open-lessons', type: 'button', 'aria-pressed': 'false' }, icon('lessons'), h('span', 'Lessons'));
+  let lessonHere = null;      // the lesson that was open when the lessons were last left, in this visit
+  /* Which of the two places is shown, said wherever it shows. */
+  const showPlace = () => {
+    const inLessons = room.isOpen;
+    if (inLessons) lessonHere = room.current;
+    root.dataset.place = inLessons ? 'lessons' : 'notes';
+    lessonsButton.setAttribute('aria-pressed', String(inLessons));
+    showTitle();
+  };
+  room = createLessonRoom({
+    parent: root,
+    settings,
+    engine,
+    progress,
+    loadCourse: () => loadCourse({ base: new URL('../lessons/', import.meta.url), cacheKey: build.commit === 'dev' ? '' : build.commit }),
+    navigate: (id) => goLessons(id),
+    onPlace: showPlace,
+    dark: () => appearance.theme.dark,
+    onKey: (event) => appKey(event),
+    commandFor: (event) => {
+      const command = commands.target(event);
+      return command?.scope === 'editor' ? command.id : null;
+    },
+    keyOf: (id) => commands.hint(id),
+    restartEngine: () => startEngine(),
+  });
+  appearance.onTheme((theme) => room.setDark(theme.dark));
+
+  /** Show the lessons: one of them, or (null) all of them to choose from. `history` as for a note. */
+  function goLessons(id = null, { history = 'push', focus = true } = {}) {
+    if (!room.isOpen) {
+      library.flush();
+      away = { place: editor.place, preview: preview.scroller.scrollTop };
+      sidebar.chosen();
+    }
+    const route = routeOf(id);
+    if (history !== 'none' && location.hash !== route) globalThis.history[history === 'replace' ? 'replaceState' : 'pushState'](null, '', route);
+    return room.show(id, { focus }).then((what) => {
+      // No such lesson: the address says what is shown in its place.
+      if (what === 'unknown' && lessonRoute(location.hash)?.lesson === id) globalThis.history.replaceState(null, '', routeOf(null));
+      return what;
+    });
+  }
+  /* The notes again, as they were left: a pane that was not shown has forgotten how far it was scrolled. */
+  function leaveLessons() {
+    if (!room.isOpen) return;
+    room.hide();
+    if (away) {
+      editor.place = away.place;
+      preview.scroller.scrollTop = away.preview;
+    }
+    away = null;
+  }
+
+  /* ── the palette: a field that finds a note, a command, a heading, a theme, a setting, a lesson ── */
   const showSettings = (focus = null) => openSettings({ settings, version: build.version, focus });
   const pages = [
     notesPage({ library, settings, current: () => current, open: (id) => openNote(id) }),
@@ -501,6 +586,7 @@ export async function startApp(root) {
     }),
     themesPage({ settings, appearance, prefersDark: () => globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true }),
     settingsPage({ settings, open: showSettings }),
+    lessonsPage({ course: () => room.course, load: () => room.load(), progress, open: (id) => goLessons(id) }),
   ];
   pages.push(helpPage({ pages: () => pages, go: (id) => palette.open(id), hint: (id) => commands.hint(`palette.${id}`) }));
   const palette = createPalette({ pages, back: 'commands' });
@@ -514,8 +600,14 @@ export async function startApp(root) {
     if (settings.get('layout.mode') === 'preview') settings.set('layout.mode', 'split');
   };
   /* A command of the source's, run from a menu or the palette: it needs the source to be there
-     (its key does not: that is a key only where the text is). */
+     (its key does not: that is a key only where the text is). In a lesson the source is the
+     lesson's. */
   const inSource = (id) => () => {
+    if (room.isOpen) {
+      room.run('write');
+      room.editor?.run(id);
+      return;
+    }
     showSource();
     editor.run(id);
   };
@@ -531,12 +623,18 @@ export async function startApp(root) {
     'palette.outline': () => palette.toggle('outline'),
     'palette.themes': () => palette.toggle('themes'),
     'palette.settings': () => palette.toggle('settings'),
+    'palette.lessons': () => palette.toggle('lessons'),
     'notes.search': () => {
+      if (room.isOpen) openNote(current, { focus: false });     // out of the lessons, with the address of the note
       sidebar.show('notes');
       notes.focusSearch();
     },
     'outline.show': () => sidebar.show('outline', { focus: true }),
     'focus.source': () => {
+      if (room.isOpen) {
+        room.run('write');
+        return;
+      }
       showSource();
       editor.focus();
     },
@@ -547,7 +645,19 @@ export async function startApp(root) {
     'note.download': () => transfer.downloadNote(current),
     'note.print': printNote,
     'note.trash': () => trashNote(current),
-    'compile.now': compileNow,
+    'compile.now': () => (room.isOpen ? room.run('check') : compileNow()),
+    // In, to where one was; and out again, to the note that is open.
+    'lessons.open': () => (room.isOpen ? openNote(current) : goLessons(lessonHere)),
+    'lessons.continue': async () => {
+      const course = await room.load().catch(() => null);        // not there: the room says so
+      goLessons(course?.nextUp((id) => progress.isDone(id), progress.last) ?? null);
+    },
+    'lessons.map': () => goLessons(null),
+    'lesson.hint': () => room.run('hint'),
+    'lesson.answer': () => room.run('answer'),
+    'lesson.reset': () => room.run('reset'),
+    'lesson.next': () => room.run('next'),
+    'lesson.previous': () => room.run('previous'),
     'notes.import': () => transfer.importFiles(),
     'notes.export': transfer.exportAll,
     'notes.welcome': () => openShipped(SHIPPED.welcome),
@@ -562,15 +672,29 @@ export async function startApp(root) {
     'engine.restart': () => startEngine(),
   };
   /* The commands that cannot always run: not offered, and their keys do nothing, while they cannot. */
+  const inNotes = () => !room.isOpen;
+  const inText = () => !room.isOpen || room.can('write');      // there is a source to run it in
   const possible = {
     'notes.emptyTrash': () => library.trashed().length > 0,
-    'note.next': () => library.list().length > 1,
-    'note.previous': () => library.list().length > 1,
+    'note.next': () => inNotes() && library.list().length > 1,
+    'note.previous': () => inNotes() && library.list().length > 1,
+    'compile.now': () => !room.isOpen || room.can('check'),
+    'focus.source': inText,
+    'lessons.map': () => !room.isOpen || room.can('map'),
+    'lesson.hint': () => room.can('hint'),
+    'lesson.answer': () => room.can('answer'),
+    'lesson.reset': () => room.can('reset'),
+    'lesson.next': () => room.can('next'),
+    'lesson.previous': () => room.can('previous'),
   };
+  // What is about the note that is open, or about the panes it is shown in, is nothing to do in a lesson.
+  for (const id of ['note.duplicate', 'note.download', 'note.print', 'note.trash', 'outline.show', 'palette.outline', 'sidebar.toggle', 'view.editor', 'view.split', 'view.preview']) {
+    possible[id] = inNotes;
+  }
   for (const command of COMMANDS) {
     const run = command.scope === 'editor' ? inSource(command.id) : actions[command.id];
     if (!run) throw new Error(`the command ${command.id} does nothing`);
-    commands.register({ ...command, run, enabled: possible[command.id] });
+    commands.register({ ...command, run, enabled: command.scope === 'editor' ? inText : possible[command.id] });
   }
   for (const id of Object.keys(actions)) if (!commands.get(id)) throw new Error(`${id} is not in the list of commands`);
 
@@ -578,6 +702,7 @@ export async function startApp(root) {
   const hinted = [];        // [element, what it does, the id of the command]: buttons that name their key
   commands.onBindings(() => {
     for (const [element, label, id] of hinted) element.title = commands.hint(id) ? `${label} (${commands.hint(id)})` : label;
+    room.hintKeys();
   });
   settings.watch('keys.bindings', (table) => commands.bind(table), { immediate: true });
   /* A button that says which key does the same, whatever that key is just now. */
@@ -624,7 +749,9 @@ export async function startApp(root) {
     'palette.commands',
   );
   paletteButton.addEventListener('click', () => palette.open('commands'));
-  shell.topbarActions.append(layoutSwitch(settings), paletteButton, themeMenu, settingsButton, noteMenu);
+  withHint(lessonsButton, 'Lessons: learn LaTeX by writing it', 'lessons.open');
+  lessonsButton.addEventListener('click', () => commands.run('lessons.open'));
+  shell.topbarActions.append(lessonsButton, layoutSwitch(settings), paletteButton, themeMenu, settingsButton, noteMenu);
 
   appKey = (event) => {
     if (event.defaultPrevented || event.isComposing) return false;      // not half of a composed character
@@ -647,7 +774,8 @@ export async function startApp(root) {
   // someone who edits with the keys of Vim or Emacs has those first: there the editor asks for
   // the application's keys itself (onKey), once Vim or Emacs have had no use for the key.
   addEventListener('keydown', (event) => {
-    if (settings.get('editor.keymap') !== 'default' && editor.view.contentDOM.contains(event.target)) return;
+    const inSourceText = editor.view.contentDOM.contains(event.target) || Boolean(room.editor?.view.contentDOM.contains(event.target));
+    if (settings.get('editor.keymap') !== 'default' && inSourceText) return;
     appKey(event);
   }, true);
 
@@ -727,34 +855,53 @@ export async function startApp(root) {
   });
 
   /* ── the page's own comings and goings ──────────────────── */
-  addEventListener('pagehide', () => library.park());
+  addEventListener('pagehide', () => {
+    library.park();
+    room.flush();
+  });
+  // The window is left for another one, which may stand beside it with the same lesson open:
+  // what was written here is kept now, so that it is there before a word is typed there.
+  addEventListener('blur', () => room.flush());
   addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
     // Back from where the browser keeps pages it may show again: other tabs have gone on meanwhile.
     settings.reload();
     library.refresh();
+    progress.reload();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       library.flush();
+      room.flush();
       return;
     }
-    // Other tabs may have written while this one was away: their notes, and their settings.
+    // Other tabs may have written while this one was away: their notes, their settings, their lessons.
     settings.reload();
     library.refresh();
+    progress.reload();
   });
   addEventListener('hashchange', () => {
+    const lessons = lessonRoute(location.hash);
+    if (lessons) {
+      goLessons(lessons.lesson, { history: 'none' });
+      return;
+    }
     const id = ROUTE.exec(location.hash)?.[1];
-    if (!openNote(id, { history: 'none' })) remember(current, 'replace');
+    // An address that names no note there is: the note that is open, and its address.
+    if (!openNote(id, { history: 'none' })) openNote(current, { history: 'replace' });
   });
   addEventListener('beforeprint', () => preview.typesetAll());
 
   showSaveState();
   syncCursor();
   startEngine();
-  openNote(current, { history: 'replace' });
+  // An address that leads to the lessons is kept: the note is opened behind them.
+  const toLessons = lessonRoute(location.hash);
+  openNote(current, { history: toLessons ? 'none' : 'replace', focus: !toLessons });
+  if (toLessons) goLessons(toLessons.lesson, { history: 'none' });
+  else showPlace();
 
-  const app = { settings, appearance, engine, editor, preview, compiler, shell, library, commands, palette, sidebar, toasts, openNote };
+  const app = { settings, appearance, engine, editor, preview, compiler, shell, library, commands, palette, sidebar, toasts, openNote, room, progress, goLessons };
   globalThis.lemma = app;   // for the console, and for the browser tests
   return app;
 }

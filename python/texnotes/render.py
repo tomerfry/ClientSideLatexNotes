@@ -590,6 +590,11 @@ class Renderer:
                     f"{escape(heading, quote=False)}</div>{body}</div>")
         if name == "subequations":
             return body
+        if name == "demo":
+            # What was typed, and what it gives. The source is LaTeX: written from the left, whatever the note is.
+            source = escape(a.get("source", ""), quote=False)
+            return (f'<div class="env env-demo"{style}><pre class="demo-source" dir="ltr"><code>{source}</code></pre>'
+                    f'<div class="demo-result">{body}</div></div>')
         if not a["known"]:
             label = f'<div class="env-label">{escape(name, quote=False)}</div>'
             return f'<div class="env env-unknown" data-env="{_attr(name)}"{style}>{label}{body}</div>'

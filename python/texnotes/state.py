@@ -124,6 +124,9 @@ BUILTIN_THEOREMS = {
     "remark": ("Remark", "remark"), "rem": ("Remark", "remark"), "note": ("Note", "remark"),
 }
 
+#: What the built-in environments are: ``thm`` is a theorem, ``defn`` a definition.
+THEOREM_KINDS = frozenset(title.lower() for title, _style in BUILTIN_THEOREMS.values())
+
 #: Unnumbered, proof-like blocks: name -> printed heading, in English (see ``lang.NAMES``).
 PROOF_LIKE = {"proof": "Proof", "solution": "Solution", "answer": "Answer", "sketch": "Proof sketch"}
 
@@ -133,6 +136,19 @@ SECTION_LEVELS = {
 }
 
 _ARG_RE = re.compile(r"#(#|[1-9])")
+
+
+def theorem_kind(name: str, spec: Theorem) -> str:
+    """What the environment ``name`` is, whatever it is called.
+
+    ``thm`` is a theorem; so is an environment the note declares as one
+    (``\\newtheorem{satz}{Theorem}``). One that is declared as something of
+    its own is that: its name.
+    """
+    if spec.key is not None:
+        return spec.key
+    declared = " ".join(spec.title.split()).lower()
+    return declared if declared in THEOREM_KINDS else name
 _DELIMSIZE_RE = re.compile(r"\\delimsize(?![a-zA-Z@])")
 _SPACES_RE = re.compile(r"\s+")
 _HEBREW_LETTER_RE = re.compile("[\u05d0-\u05ea]")
@@ -248,6 +264,9 @@ class State:
 
         # definitions
         self.macros: dict[str, Macro] = {}
+        self.used_macros: set[str] = set()  # those of them that the text of the note uses
+        #: Where in the text each was used: what is read at that place was written with it.
+        self.macro_sites: dict[int, set[str]] = {}
         self.optional_macros: dict[str, Macro] = {}  # those with an optional first argument
         self.math_defs: dict[str, str] = {}  # name -> "\def\name#1{...}" for the math renderer
         self.user_envs: dict[str, UserEnv] = {}
@@ -295,6 +314,8 @@ class State:
         self.labels: dict[str, dict] = {}
         self.ref_uses: list[tuple[str, int, int]] = []
         self.current_ref: dict = {"kind": "document", "num": "", "id": "", "title": ""}
+        #: Labels met in a heading or a caption that is being read: what they name has no number yet.
+        self.held_labels: list | None = None
         self.bib: dict[str, str] = {}
 
         # collected content
@@ -421,6 +442,9 @@ class State:
     def add_label(self, key: str, pos: int, ref: dict | None = None) -> None:
         key = key.strip()
         if not key:
+            return
+        if ref is None and self.held_labels is not None:
+            self.held_labels.append((key, pos))
             return
         if key in self.labels and not self.quiet:
             self.diag("warning", "duplicate-label", f"label '{key}' is defined more than once", pos,

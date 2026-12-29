@@ -13,6 +13,7 @@ import traceback
 from . import __version__
 from . import archive as _archive
 from . import complete as _completion
+from . import lessons as _lessons
 from .compiler import compile_source
 from .knowledge import knowledge as _knowledge
 
@@ -31,7 +32,7 @@ def _load(text: str | None) -> dict:
         return {}
     try:
         value = json.loads(text)
-    except ValueError:
+    except (TypeError, ValueError):   # not JSON, or not text at all
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -57,19 +58,36 @@ def version() -> str:
     return __version__
 
 
-def compile_note(source: str, options_json: str | None = None) -> str:
-    """Compile a note. Returns the result of ``compiler.compile_source`` as JSON."""
+def _compiled(source: str, options: dict, written: bool = True, also=None, read=None) -> dict:
+    """The result of a compilation, whatever happens in it. ``written``: this is the text that is being
+    written, and what is suggested in it goes by its labels. ``read(state, nodes)`` is shown the note as
+    it was read (``compiler.compile_source``), and ``also(result)`` may add to the result: the time
+    both take is counted in."""
     started = time.perf_counter()
+    source = source if isinstance(source, str) else ""   # the page sends text; whoever sends less gets an empty note
     try:
-        result = compile_source(source, _load(options_json))
+        result = compile_source(source, options, read)
     except RecursionError as error:  # pathological nesting
         result = _crash_result(source, error)
     except Exception as error:  # noqa: BLE001 - the UI must always get an answer
         result = _crash_result(source, error)
+    if also is not None:
+        also(result)
     result["stats"]["ms"] = round((time.perf_counter() - started) * 1000, 2)
-    if not result.get("crashed"):
+    if written and not result.get("crashed"):
         _tables["labels"] = result["labels"]
-    return _dump(result)
+    return result
+
+
+def compile_note(source: str, options_json: str | None = None) -> str:
+    """Compile a note. Returns the result of ``compiler.compile_source`` as JSON."""
+    return _dump(_compiled(source, _load(options_json)))
+
+
+def compile_aside(source: str, options_json: str | None = None) -> str:
+    """Compile a text that is shown beside the one being written: the guide of a lesson, what a lesson
+    asks for, an example that is tried out. As ``compile_note``, but suggestions go on as they were."""
+    return _dump(_compiled(source, _load(options_json), written=False))
 
 
 def knowledge() -> str:
@@ -122,6 +140,58 @@ def note_titles(sources_json: str, options_json: str | None = None) -> str:
         except Exception:  # noqa: BLE001 - a name is not worth an exception
             titles.append("")
     return _dump(titles)
+
+
+def read_lessons(files_json: str) -> str:
+    """The lessons in a JSON list of ``[name, text]`` (``lessons.read_lesson``), as a JSON list.
+
+    A file that cannot be read at all is a lesson with nothing in it but what is wrong with it.
+    """
+    try:
+        files = json.loads(files_json)
+    except (TypeError, ValueError):
+        files = []
+    lessons = []
+    for entry in files if isinstance(files, list) else []:
+        name, text = entry if isinstance(entry, list) and len(entry) == 2 else ("", "")
+        try:
+            lessons.append(_lessons.read_lesson(str(text), str(name)))
+        except Exception as error:  # noqa: BLE001 - one bad lesson does not take the others with it
+            lessons.append({"id": str(name), "title": "", "about": "", "needs": [], "done": "", "goals": [],
+                            "intro": "", "start": "", "solution": "",
+                            "problems": [f"the lesson could not be read ({type(error).__name__})"]})
+    return _dump(lessons)
+
+
+def compile_lesson(source: str, goals_json: str, options_json: str | None = None) -> str:
+    """Compile what is written in a lesson, and say which of the lesson's goals it meets.
+
+    The result of ``compile_note`` with ``lesson`` in it: ``{"goals": [{"met", "found"}], "done"}``
+    (``lessons.check``). Both are of one reading of the text, so what is ticked is what is shown, and
+    the text is read once. Never raises: a text the checker fails on meets nothing, and ``lesson``
+    says ``failed``.
+    """
+    try:
+        goals = json.loads(goals_json)
+    except (TypeError, ValueError):
+        goals = []
+    goals = goals if isinstance(goals, list) else []
+    options = _load(options_json)
+    lesson: dict = {}
+
+    def read(state, nodes) -> None:
+        try:
+            lesson.update(_lessons.check("", goals, parsed=(state, nodes)))
+        except Exception as error:  # noqa: BLE001 - also RecursionError: the page must always get an answer
+            lesson["failed"] = "".join(traceback.format_exception(type(error), error, error.__traceback__))[-4000:]
+
+    def add(result: dict) -> None:
+        if "done" not in lesson:   # the checker failed, or the engine did before the note was read
+            lesson.update({"goals": [{"met": False, "found": None} for _ in goals], "done": False})
+            lesson.setdefault("failed", "the note could not be read")
+        result["lesson"] = lesson
+
+    return _dump(_compiled(source, options, also=add, read=read))
 
 
 def _bytes(data) -> bytes:

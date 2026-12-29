@@ -1,0 +1,41 @@
+%! title Emphasis
+%! about Commands begin with a backslash and take what they act on in braces.
+%! needs first-words
+A command begins with a backslash, and what it acts on follows in braces.
+\verb|\emph{...}| emphasises, \verb|\textbf{...}| makes bold:
+
+\begin{demo}
+A group is \emph{abelian} if its operation commutes.
+This is \textbf{not} always so.
+\end{demo}
+
+Commands nest: what stands in the braces of one may hold another.
+
+\begin{demo}
+\textbf{Bold, and \emph{emphasised} within.}
+\end{demo}
+
+You need not type a command to its end. Type \verb|\em| and Lemma offers
+\verb|\emph{}|; Enter takes the suggestion and puts the cursor between the
+braces.
+
+%! start
+A function is continuous if small changes of its argument make small changes
+of its value. Every differentiable function is continuous; the converse is false.
+
+%! goal Emphasise the word “continuous” where it is defined
+%! want \emph{continuous}
+%! hint Put the word in the braces of `\emph{...}`.
+
+%! goal Make the word “false” bold
+%! want \textbf{false}
+%! hint Bold is `\textbf{...}`: text, bold face.
+
+%! bonus Something that is both bold and emphasised
+%! want \textbf{\emph{...}}
+
+%! solution
+A function is \emph{continuous} if small changes of its argument make small changes
+of its value. Every differentiable function is continuous; the converse is \textbf{false}.
+
+%! done `\emph` says what you mean and leaves the look to the page: in the statement of a theorem, which is set in italics, the emphasised word stands upright.

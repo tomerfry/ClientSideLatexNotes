@@ -1,0 +1,39 @@
+%! title Numbers you can point at
+%! about \label names an equation, and \eqref prints its number.
+%! needs aligned
+Never type the number of an equation yourself: it changes as soon as you add
+an equation before it. Give the equation a name with \verb|\label|, and let
+\verb|\eqref| print whatever number it has:
+
+\begin{demo}
+\begin{equation}\label{eq:euler}
+  e^{i\pi} + 1 = 0
+\end{equation}
+By \eqref{eq:euler}, $e^{i\pi} = -1$.
+\end{demo}
+
+The name is yours to choose. A prefix such as \texttt{eq:} keeps equations
+apart from sections and theorems. Type \verb|\eqref{| and Lemma lists the
+labels of the note, each with what it names.
+
+%! start
+The sum of the first $n$ numbers is
+\[ \sum_{k=1}^{n} k = \frac{n(n+1)}{2}. \]
+By (1), the sum of the first hundred numbers is $5050$.
+
+%! goal The formula has a number
+%! want \begin{equation} \sum_{k=1}^{n} k = \frac{n(n+1)}{2} \end{equation}
+%! hint Write `\begin{equation}` and `\end{equation}` where `\[` and `\]` stand.
+
+%! goal The sentence after it refers to the formula by its label
+%! refers equation
+%! hint `\label{eq:sum}` inside the equation, and `\eqref{eq:sum}` where the sentence says (1).
+
+%! solution
+The sum of the first $n$ numbers is
+\begin{equation}\label{eq:sum}
+  \sum_{k=1}^{n} k = \frac{n(n+1)}{2}.
+\end{equation}
+By \eqref{eq:sum}, the sum of the first hundred numbers is $5050$.
+
+%! done The same pair works for everything that has a number: sections, theorems, figures. That is two lessons from here.

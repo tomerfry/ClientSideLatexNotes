@@ -8,6 +8,10 @@
  * On every compilation only the blocks that changed are rebuilt (plan.js),
  * and formulas are typeset in short slices so that a long note never blocks
  * typing: the blocks nearest to the cursor go first.
+ *
+ * A text that is shown and not written (`aside`: the lesson beside the place
+ * where its exercise is written) is the same page with no editor behind it:
+ * nothing in it is the block being written, and a click leads nowhere.
  */
 
 import { h } from '../core/dom.js';
@@ -76,6 +80,7 @@ export class Preview {
   #settings;
   #onJump;
   #onDiagnostics;
+  #aside;
   #math = new MathRenderer();
   #dir = 'ltr';
 
@@ -108,18 +113,26 @@ export class Preview {
   /** Resolves when the note's stylesheets are in. */
   ready;
 
-  constructor({ parent, settings, onJump = () => {}, onDiagnostics = () => {} }) {
+  /**
+   * `label` names the pane for those who do not see it, and `empty` is what a page with nothing
+   * on it says: a line in bold, and a line under it. `aside`: nobody is writing this text.
+   */
+  constructor({
+    parent, settings, onJump = () => {}, onDiagnostics = () => {},
+    aside = false, label = 'Typeset note', empty = ['An empty page', 'Type some LaTeX in the editor and it appears here.'],
+  }) {
     this.#settings = settings;
     this.#onJump = onJump;
     this.#onDiagnostics = onDiagnostics;
+    this.#aside = aside;
 
     const host = h('div', { class: 'preview-host' });
     this.#root = host.attachShadow({ mode: 'open' });
     const sheets = STYLESHEETS.map(stylesheet);
     this.#marker = h('div', { class: 'marker', 'aria-hidden': 'true' });
     this.#doc = h('article', { class: 'doc', 'aria-label': 'Rendered note' });
-    this.#empty = h('div', { class: 'empty', hidden: true, dir: 'ltr', lang: 'en' }, h('b', 'An empty page'), 'Type some LaTeX in the editor and it appears here.');
-    this.#page = h('div', { class: 'page', style: { visibility: 'hidden' } }, this.#marker, this.#doc, this.#empty);
+    this.#empty = h('div', { class: 'empty', hidden: true, dir: 'ltr', lang: 'en' }, h('b', empty[0]), empty[1]);
+    this.#page = h('div', { class: aside ? 'page aside' : 'page', style: { visibility: 'hidden' } }, this.#marker, this.#doc, this.#empty);
     this.#root.append(...sheets.map((sheet) => sheet.link), this.#page);
     this.ready = Promise.all(sheets.map((sheet) => sheet.loaded)).then(() => {
       this.#page.style.visibility = '';
@@ -129,7 +142,7 @@ export class Preview {
 
     this.#notice = h('div', { class: 'preview-notice', hidden: true, role: 'status' });
     // In the tab order: without a mouse, the keyboard is the only way to scroll it.
-    this.#scroller = h('div', { class: 'preview-scroll', tabIndex: 0, role: 'region', 'aria-label': 'Typeset note' }, host);
+    this.#scroller = h('div', { class: 'preview-scroll', tabIndex: 0, role: 'region', 'aria-label': label }, host);
     parent.replaceChildren(this.#scroller, this.#notice);
 
     this.#doc.addEventListener('pointerdown', (event) => {
@@ -312,9 +325,9 @@ export class Preview {
     this.#fitSoon();
   }
 
-  #typesetFormula(formula) {
+  #typesetFormula(formula, math = this.#math) {
     const { node, tex, display } = formula;
-    const { html, error, unknown } = this.#math.render(tex, display);
+    const { html, error, unknown } = math.render(tex, display);
     formula.error = error;
     formula.unknown = unknown;
     node.classList.add('tex-done');
@@ -325,6 +338,23 @@ export class Preview {
     node.classList.add('tex-failed');
     node.title = error.message;
     if (display) node.replaceChildren(tex, h('span', { class: 'tex-failed-message' }, error.message));
+  }
+
+  /**
+   * Put a result into an element of the page, typeset at once: for a piece of the text that is
+   * compiled by itself (an example of a lesson, while it is being changed). Its formulas know
+   * what that piece defines, and nothing of the text around it.
+   */
+  fill(container, result) {
+    const math = new MathRenderer();
+    math.setOptions(this.#mathOptions());
+    math.setDefinitions(result.mathDefs);
+    container.replaceChildren(...result.blocks.map((block) => {
+      const { element, formulas } = this.#build(block, '');
+      for (const formula of formulas) this.#typesetFormula(formula, math);
+      return element;
+    }));
+    this.#fitSoon();
   }
 
   /* Problems KaTeX found, as editor diagnostics positioned in the compiled source. */
@@ -415,6 +445,7 @@ export class Preview {
   /** Tell the preview where the cursor is (a position in the compiled source). */
   setCursor(pos, { follow = this.#settings.get('preview.followCursor') } = {}) {
     this.#cursor = pos;
+    if (this.#aside) return;
     const index = blockIndexAt(this.#blocks, pos);
     const entry = index < 0 ? null : this.#entries[index];
     if (entry !== this.#active) {
@@ -493,6 +524,7 @@ export class Preview {
       }
       return;
     }
+    if (this.#aside) return;
     const down = this.#pointerDown;
     const dragged = down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > DRAG_TOLERANCE;
     const mode = this.#settings.get('preview.jump');

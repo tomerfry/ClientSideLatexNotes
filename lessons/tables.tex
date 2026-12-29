@@ -1,0 +1,50 @@
+%! title Tables
+%! about tabular lays out rows and columns: & between the cells, \\ after a row.
+%! needs lists inline-math
+A table is a \texttt{tabular}. Its argument says how many columns there are
+and how each is aligned: \texttt{l} for left, \texttt{c} for centred,
+\texttt{r} for right. In the rows, an \verb|&| separates the cells and
+\verb|\\| ends the row.
+
+\begin{demo}
+\begin{tabular}{lrr}
+  \hline
+  Function & $f(0)$ & $f(1)$ \\
+  \hline
+  $x^2$    & $0$    & $1$    \\
+  $e^x$    & $1$    & $e$    \\
+  \hline
+\end{tabular}
+\end{demo}
+
+\verb|\hline| draws a line across. A bar in the argument, as in
+\verb/{l|rr}/, draws one down.
+
+%! start
+The first powers of two: 2 to the 1 is 2, 2 to the 2 is 4, 2 to the 3 is 8.
+
+%! goal A table with two columns and three rows or more
+%! want \begin{tabular}{ll} ... & ... \\ ... & ... \\ ... & ... \end{tabular}
+%! hint `\begin{tabular}{rr}` begins a table of two columns, each aligned on the right.
+%! hint A row is two cells and its end: `$1$ & $2$ \\`.
+
+%! goal A row of headings: $n$ and $2^n$
+%! want \begin{tabular}{ll} $n$ & $2^n$ \end{tabular}
+
+%! bonus A third column
+%! want \begin{tabular}{lll} ... & ... & ... \end{tabular}
+
+%! solution
+The first powers of two:
+
+\begin{tabular}{rr}
+  \hline
+  $n$ & $2^n$ \\
+  \hline
+  $1$ & $2$ \\
+  $2$ & $4$ \\
+  $3$ & $8$ \\
+  \hline
+\end{tabular}
+
+%! done For a table with a caption and a number, put the tabular in a `table` environment and add `\caption{...}`.

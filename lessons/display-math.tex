@@ -1,0 +1,40 @@
+%! title Formulas on a line of their own
+%! about \[ ... \] displays a formula; equation gives it a number.
+%! needs inline-math
+An important formula gets a line of its own, centred. It stands between
+\verb|\[| and \verb|\]|:
+
+\begin{demo}
+The area of a circle is
+\[ A = \pi r^2 \]
+where $r$ is its radius.
+\end{demo}
+
+The sentence goes on around it: there is no empty line before or after,
+unless a new paragraph begins there.
+
+The environment \texttt{equation} does the same and gives the formula a
+number, so that you can refer to it later:
+
+\begin{demo}
+\begin{equation}
+  e^{i\pi} + 1 = 0
+\end{equation}
+\end{demo}
+
+%! start
+In a right triangle with legs $a$ and $b$ and hypotenuse $c$,
+a^2 + b^2 = c^2.
+
+%! goal The formula displayed: $a^2 + b^2 = c^2$
+%! want \[ a^2 + b^2 = c^2 \]
+%! hint Put the formula between `\[` and `\]`.
+
+%! bonus The same formula with a number
+%! want \begin{equation} a^2 + b^2 = c^2 \end{equation}
+
+%! solution
+In a right triangle with legs $a$ and $b$ and hypotenuse $c$,
+\[ a^2 + b^2 = c^2. \]
+
+%! done In older notes you may meet `$$ ... $$`. It displays a formula too; `\[ ... \]` is the LaTeX way.

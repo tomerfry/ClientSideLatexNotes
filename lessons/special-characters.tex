@@ -1,0 +1,55 @@
+%! title Characters with a job
+%! about A few characters mean something to LaTeX. To print one, escape it.
+%! needs first-words
+A few characters are not text to LaTeX: they do something. The percent sign
+is the one that surprises first. It begins a \emph{comment}: the rest of its
+line is for you, and is not typeset.
+
+\begin{demo}
+Typeset. % A reminder to myself.
+Typeset too.
+\end{demo}
+
+To print such a character, put a backslash before it:
+
+\begin{demo}
+\% \quad \& \quad \$ \quad \# \quad \_ \quad \{ \quad \}
+\end{demo}
+
+Quotation marks and dashes are built from the keys you have. Two backticks
+open a quotation and two apostrophes close it; two hyphens make the dash of a
+range, three the dash of a pause.
+
+\begin{demo}
+``Quoted'' --- on pages 3--7.
+\end{demo}
+
+%! start
+Sales rose by 12% in May & June.
+The manager called it "a triumph" - it earned $5 more per customer.
+
+%! goal The first sentence in full: “12% in May & June”
+%! want 12\% in May \& June
+%! hint The percent sign begins a comment, and hides the rest of its line. `\%` prints one.
+%! hint An ampersand separates the columns of a table. `\&` prints one.
+
+%! goal A dollar sign that is printed
+%! want \$5 more per customer
+%! hint A lone `$` begins a formula. `\$` prints one.
+
+%! goal Quotation marks that open and close: “a triumph”
+%! text “a triumph”
+%! hint Two backticks before the words, two apostrophes after them.
+
+%! goal A long dash where the hyphen stands
+%! text —
+%! hint Three hyphens in a row make one long dash.
+
+%! goal No warnings left
+%! clean
+
+%! solution
+Sales rose by 12\% in May \& June.
+The manager called it ``a triumph'' --- it earned \$5 more per customer.
+
+%! done The others have jobs you will meet soon: `$` begins a formula, `&` separates columns, `_` and `^` lower and raise, `{` and `}` group.

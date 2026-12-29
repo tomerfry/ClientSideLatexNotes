@@ -1,0 +1,53 @@
+%! title A note in Hebrew
+%! about Text from the right, formulas from the left, and names in the language of the note.
+%! needs theorems
+Lemma writes a paragraph from the right when its words are Hebrew. Formulas
+keep their own direction inside it:
+
+\begin{demo}
+לכל $x > 0$ מתקיים $x + \frac{1}{x} \ge 2$.
+\end{demo}
+
+What a theorem and a proof are \emph{called} follows the language of the
+note. Lemma goes by the words: where most of them are Hebrew, the note is.
+A note that knows better says so in its first line, and is believed:
+\verb|\usepackage[hebrew]{babel}|.
+
+Parts of a note can be in another language than the rest. Here, in a guide
+written in English:
+
+\begin{demo}
+\begin{hebrew}
+\begin{theorem}
+  לכל מספר טבעי $n$ מתקיים $n < 2^n$.
+\end{theorem}
+\end{hebrew}
+\end{demo}
+
+%! start
+The Cauchy--Schwarz inequality, as it was stated in the lecture on inner product spaces:
+
+\begin{theorem}
+  לכל $x, y$ מתקיים $|\langle x, y \rangle| \le \|x\| \, \|y\|$.
+\end{theorem}
+
+%! goal The note says that it is in Hebrew, and its theorem is named in Hebrew
+%! language he
+%! hint Most words of this note are English, so Lemma takes it for an English note. Say otherwise in the first line: `\usepackage[hebrew]{babel}`.
+
+%! goal A proof after the theorem, in any language
+%! want \begin{theorem} ... \end{theorem} \begin{proof} ... \end{proof}
+%! hint `\begin{proof}`, a few words, `\end{proof}`. See what the proof is called.
+
+%! solution
+\usepackage[hebrew]{babel}
+The Cauchy--Schwarz inequality, as it was stated in the lecture on inner product spaces:
+
+\begin{theorem}
+  לכל $x, y$ מתקיים $|\langle x, y \rangle| \le \|x\| \, \|y\|$.
+\end{theorem}
+\begin{proof}
+  ההוכחה ניתנה בהרצאה.
+\end{proof}
+
+%! done The editor follows along: a line of Hebrew is written from the right in the source too, with its formulas kept in order.

@@ -1,0 +1,44 @@
+%! title Matrices and cases
+%! about Rows end with \\, and & stands between the entries of a row.
+%! needs brackets
+A matrix is written row by row. An \verb|&| goes between the entries of a
+row, and \verb|\\| ends the row:
+
+\begin{demo}
+\[ A = \begin{pmatrix} a & b \\ c & d \end{pmatrix} \]
+\end{demo}
+
+\texttt{pmatrix} puts parentheses around it, \texttt{bmatrix} square
+brackets, and \texttt{vmatrix} the bars of a determinant.
+
+A function that is defined by cases is laid out the same way, in
+\texttt{cases}. Words inside a formula go in \verb|\text{...}|:
+
+\begin{demo}
+\[ |x| = \begin{cases}
+  x  & \text{if } x \ge 0, \\
+  -x & \text{otherwise.}
+\end{cases} \]
+\end{demo}
+
+%! start
+The identity matrix of size two, and the sign of a number:
+
+%! goal A displayed matrix in parentheses, written with `pmatrix`: two rows and two columns
+%! want \[ \begin{pmatrix} ... & ... \\ ... & ... \end{pmatrix} \]
+%! hint Between `\begin{pmatrix}` and `\end{pmatrix}`: `1 & 0 \\ 0 & 1`.
+
+%! goal A definition by cases, written with `cases`: two cases or more
+%! want \[ \begin{cases} ... \\ ... \end{cases} \]
+%! hint Each case is a line: its value, an `&`, its condition, and `\\` to end the line.
+
+%! solution
+The identity matrix of size two, and the sign of a number:
+\[ I = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} \]
+\[ \operatorname{sgn} x = \begin{cases}
+  1  & \text{if } x > 0, \\
+  0  & \text{if } x = 0, \\
+  -1 & \text{if } x < 0.
+\end{cases} \]
+
+%! done Type `\begin{pm` and take the suggestion: Lemma writes both ends of the environment.

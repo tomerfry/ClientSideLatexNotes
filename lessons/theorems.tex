@@ -1,0 +1,51 @@
+%! title Theorems and definitions
+%! about Statements get a name, a number and a look of their own.
+%! needs display-math emphasis
+A theorem is an environment. LaTeX prints its name and its number, and sets
+the statement apart:
+
+\begin{demo}
+\begin{theorem}
+  Every bounded monotone sequence converges.
+\end{theorem}
+\end{demo}
+
+So are \texttt{lemma}, \texttt{proposition}, \texttt{corollary},
+\texttt{definition}, \texttt{example} and \texttt{remark}. A name, or where
+the statement is from, goes in square brackets:
+
+\begin{demo}
+\begin{definition}[Cauchy]
+  A sequence is a \emph{Cauchy sequence} if its terms come arbitrarily close
+  to one another.
+\end{definition}
+\end{demo}
+
+In Lemma these are ready to use. Elsewhere, a line such as
+\verb|\newtheorem{theorem}{Theorem}| at the top of the document declares each.
+
+%! start
+A group is a set with an associative operation, a neutral element, and an inverse for every element.
+
+The neutral element of a group is unique.
+
+%! goal The first sentence as a definition, with the word “group” emphasised
+%! want \begin{definition} \emph{group} \end{definition}
+%! hint `\begin{definition}` before the sentence, `\end{definition}` after it, and `\emph{group}` inside.
+
+%! goal The second sentence as a theorem
+%! want \begin{theorem} The neutral element ... of a group ... is unique \end{theorem}
+
+%! bonus The theorem with a name in square brackets
+%! want \begin{theorem}[...] ... \end{theorem}
+
+%! solution
+\begin{definition}
+  A \emph{group} is a set with an associative operation, a neutral element, and an inverse for every element.
+\end{definition}
+
+\begin{theorem}
+  The neutral element of a group is unique.
+\end{theorem}
+
+%! done Each kind has its look: the statement of a theorem is set in italics, a definition upright. The numbers are kept for you.

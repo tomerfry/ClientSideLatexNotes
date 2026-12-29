@@ -1,0 +1,37 @@
+%! title Commands with arguments
+%! about #1 stands for what the command is given.
+%! needs new-commands brackets
+A command may take arguments. Their number goes in square brackets after the
+name, and \verb|#1|, \verb|#2| stand for them in the definition:
+
+\begin{demo}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\[ \norm{x + y} \le \norm{x} + \norm{y} \]
+\end{demo}
+
+\begin{demo}
+\newcommand{\inner}[2]{\langle #1, #2 \rangle}
+$\inner{x}{y} = \inner{y}{x}$
+\end{demo}
+
+%! start
+The absolute value satisfies $|xy| = |x| |y|$ and $|x + y| \le |x| + |y|$.
+
+%! goal A command `\abs` that takes one argument
+%! defines \abs 1
+%! hint `\newcommand{\abs}[1]{...}`, with `#1` where the argument goes.
+
+%! goal The product rule, written with it: $|xy| = |x| |y|$
+%! uses \abs
+%! want $|xy| = |x| |y|$
+%! hint `\abs{xy} = \abs{x} \abs{y}`: what the formula says has not changed, only how it is written.
+
+%! goal The triangle inequality, written with it: $|x + y| \le |x| + |y|$
+%! uses \abs
+%! want $|x + y| \le |x| + |y|$
+
+%! solution
+\newcommand{\abs}[1]{\left| #1 \right|}
+The absolute value satisfies $\abs{xy} = \abs{x} \abs{y}$ and $\abs{x + y} \le \abs{x} + \abs{y}$.
+
+%! done The first argument can have a default: after `\newcommand{\norm}[2][2]{...}`, `\norm{x}` means `\norm[2]{x}`.
