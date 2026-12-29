@@ -200,6 +200,8 @@
 .task-actions { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 5px 8px; border-top: 1px solid var(--line); }
 .task-actions .btn { gap: 6px; height: 28px; padding: 0 9px; }
 .rich-math { display: inline-block; }
+/* A formula and what is written against it: no line ends between them. */
+.rich-word { white-space: nowrap; }
 
 /* Two columns: the lesson and its result take turns beside the text. */
 @media (max-width: 1180px) {

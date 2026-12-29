@@ -9,6 +9,7 @@
  */
 
 import { h } from '../core/dom.js';
+import { units, wrap } from '../preview/glue.js';
 
 /** The parts of such a text: `{ kind: 'text' | 'code' | 'math', text }`, in order. */
 export function richParts(text) {
@@ -48,12 +49,19 @@ export function richParts(text) {
  * is written).
  */
 export function rich(text, renderMath = () => null) {
-  return richParts(text).map((part) => {
+  const nodes = richParts(text).map((part) => {
     if (part.kind === 'text') return document.createTextNode(part.text);
     if (part.kind === 'code') return h('code', { dir: 'ltr' }, part.text);
     const html = renderMath(part.text);
     return html === null ? h('code', { dir: 'ltr' }, `$${part.text}$`) : h('span', { class: 'rich-math', dir: 'ltr', html });
   });
+  // A formula keeps the full stop that follows it, here as in a note (preview/glue.js).
+  const found = units(nodes.map((node) => (node.nodeType === 3 ? { text: node.data } : { math: node.classList.contains('rich-math') })));
+  if (found.length === 0) return nodes;
+  const line = document.createDocumentFragment();
+  line.append(...nodes);
+  wrap(line, nodes, found, 'rich-word');
+  return [...line.childNodes];
 }
 
 /** The same text as plain words: for a tooltip, or a name that is read out. */

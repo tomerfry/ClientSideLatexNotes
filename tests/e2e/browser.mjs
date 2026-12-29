@@ -3678,6 +3678,12 @@ try {
     await until(lessons.place, (place) => place === 'notes', 'the notes to be shown');
     assert.deepEqual([await lessons.hash(), await tab.locator('#open-lessons').getAttribute('aria-pressed'), await tab.locator('.workspace').isVisible()], [note, 'false', true]);
     assert.equal(await tab.evaluate(() => document.activeElement.closest('#pane-editor') !== null), true);
+    // In what a lesson asks, a formula keeps the comma after it, as in a note.
+    await lessons.open('inline-math');
+    assert.deepEqual(
+      await tab.locator('.task-goal .rich-word').first().evaluate((word) => [...word.childNodes].map((node) => (node.nodeType === 3 ? node.data : node.className))),
+      ['rich-math', ','],
+    );
     await visitor.close();
   });
 
