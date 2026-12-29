@@ -131,6 +131,42 @@ further than they have to: three regular expressions pass over the note, and
 only the paragraph around the cursor is read token by token. On Pyodide a
 note of 90 000 characters is answered in a few milliseconds.
 
+## Archives
+
+`archive.py` turns a library of notes into one zip file and back. It is the
+engine's because Python's standard library has `zipfile` and the browser has
+nothing of the kind; three functions of `api.py` call it:
+
+| Function | What it gives |
+|---|---|
+| `pack_notes(notes_json, exported)` | The bytes of an archive. Every note is a `.tex` file under `notes/` (or `trash/`), named by its title, that any LaTeX tool opens. `lemma.json` beside them holds what a file cannot: the note's id, when it was made and changed, whether it is pinned or in the trash. |
+| `unpack_notes(bytes)` | `{notes, skipped, left, manifest}` as JSON: the notes of an archive, with their ids and dates where its `lemma.json` gives them. It reads any other zip too. In either, a note is a `.tex`, `.ltx` or `.latex` file, whatever a manifest calls it. |
+| `note_titles(sources_json, options_json)` | What each of a list of notes is called, for notes that were imported and never opened. |
+
+An archive comes from outside, so `unpack` believes nothing it says about
+itself. It never raises: an archive that cannot be read at all gives
+`{error, message}`, and every file that was left out is named with the
+reason (the first 200; the rest are counted).
+
+| Limit | |
+|---|---|
+| The archive | 96 MB |
+| Its list of contents | 4 MB, read from the end of the file before the archive is opened: bounds how many entries it can name. A ZIP64 archive gives that size twice, and `zipfile` believes the second record whatever the first says, so the larger of the two counts. And whatever the archive says: every entry of the list begins with the same four bytes, and an archive with more of those than a list of 4 MB could hold is not opened |
+| Notes | 5 000 |
+| One note | 4 MB |
+| Everything unpacked | 64 MB, counted whether a file is kept or not, and whether it could be read to its end or not (a member that turns out to be damaged at its last byte was unpacked all the same): an archive made to unpack into far more than it weighs is stopped by this, not by the clock |
+
+Nothing is written to a file system, so a path in an archive is only ever a
+name to show. Encrypted entries are left out. A file is text if it is UTF-8,
+UTF-16 with a byte-order mark, or (for what is older) Windows-1252 without a
+zero byte.
+
+Names of files are made by `file_stem()`: no character a file system
+refuses, no mark that turns the direction of the text after it (in a name,
+those can make one file read as another), no name Windows keeps for itself
+(`con`, `nul`, `com1`…), at most 80 characters, and two notes of one title
+get `Title` and `Title (2)` whatever the case of their letters.
+
 ## Behaviour on bad input
 
 A note is broken most of the time while it is being typed, so:
@@ -178,3 +214,9 @@ random-input test and a test that compiles every prefix of the sample, which
 is what the editor does as someone types it. Completion is asked at every
 third position of the same note, and on text that is broken in every way a
 half-typed note is.
+
+`test_archive.py` packs and unpacks, and then unpacks what no library made: a
+file that is no zip, a damaged member, an archive that unpacks into more than
+the limits allow, one that lists more than a library could hold (and one
+that says so only in its second end record), members that fail at their last
+byte, an encrypted member, a manifest that lies.

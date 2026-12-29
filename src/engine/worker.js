@@ -2,8 +2,9 @@
  *
  * It loads Pyodide (CPython compiled to WebAssembly), writes the engine's
  * source files into Pyodide's in-memory filesystem and then answers calls to
- * the functions of texnotes/api.py. Everything the engine takes and returns
- * is a string (JSON), so nothing but strings crosses the worker boundary.
+ * the functions of texnotes/api.py. What the engine takes and returns is a
+ * string (JSON) or, for an archive of notes, bytes: nothing else crosses the
+ * worker boundary.
  *
  * Protocol
  *   in:   { id, method: 'boot', params: { pyodideUrl, engineUrl, cacheKey } }
@@ -88,7 +89,16 @@ function call({ fn, args }) {
     if (typeof target !== 'function') throw new Error(`the engine has no function "${fn}"`);
     functions.set(fn, target);
   }
-  return target(...(args || []));
+  const result = target(...(args || []));
+  // Bytes come back as a view into Python's memory: copy them out, and let Python have its memory back.
+  if (result !== null && typeof result === 'object' && typeof result.toJs === 'function') {
+    try {
+      return result.toJs();
+    } finally {
+      result.destroy?.();
+    }
+  }
+  return result;
 }
 
 /** Pyodide marks the error that broke it, and refuses every call after it. */
@@ -105,7 +115,9 @@ self.onmessage = async ({ data }) => {
     const handler = METHODS[method];
     if (!handler) throw new Error(`unknown method: ${method}`);
     const result = await handler(params || {});
-    post({ id, ok: true, result, ms: performance.now() - started });
+    const message = { id, ok: true, result, ms: performance.now() - started };
+    if (result instanceof Uint8Array) self.postMessage(message, [result.buffer]);     // handed over, not copied
+    else post(message);
   } catch (error) {
     post({ id, ok: false, error: describe(error), fatal: isFatal(error) });
   }
