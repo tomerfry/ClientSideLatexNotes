@@ -12,6 +12,9 @@ import traceback
 
 from . import __version__
 from .compiler import compile_source
+from .knowledge import knowledge as _knowledge
+
+_knowledge_json: str | None = None
 
 
 def _dump(value) -> str:
@@ -60,3 +63,14 @@ def compile_note(source: str, options_json: str | None = None) -> str:
         result = _crash_result(source, error)
     result["stats"]["ms"] = round((time.perf_counter() - started) * 1000, 2)
     return _dump(result)
+
+
+def knowledge() -> str:
+    """Every command, environment and value the editor can suggest (``knowledge.knowledge``) as JSON.
+
+    It never changes while the engine runs, so the editor asks for it once.
+    """
+    global _knowledge_json
+    if _knowledge_json is None:
+        _knowledge_json = _dump(_knowledge())
+    return _knowledge_json
