@@ -264,8 +264,9 @@ export const SCHEMA = [
   },
   {
     key: 'preview.equationNumbers', type: 'select', default: 'right',
-    options: [choice('right', 'Right'), choice('left', 'Left')],
-    label: 'Equation numbers', description: 'The side on which equation numbers are placed.', category: 'Preview', section: 'Formulas',
+    options: [choice('right', 'Where the line ends'), choice('left', 'Where the line begins')],
+    label: 'Equation numbers', description: 'The side on which equation numbers are placed. A line ends on the right, and on the left in a note written from the right.',
+    category: 'Preview', section: 'Formulas',
   },
   {
     key: 'preview.remoteImages', type: 'boolean', default: true,

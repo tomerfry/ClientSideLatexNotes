@@ -7,6 +7,11 @@
  * the settings.
  *
  * The class names are the ones the engine emits (python/texnotes/render.py).
+ *
+ * A note is written from the left or from the right: the preview says which
+ * on .page, and the engine on each block that is written the other way than
+ * the block it is in. So sides are named here by the direction of writing
+ * (inline-start, inline-end), not as left and right.
  */
 
 :host { display: block; }
@@ -29,7 +34,7 @@
 
 /* ── the bar beside the block being edited ─────────────────── */
 .marker {
-  position: absolute; left: .9rem; top: 0; width: 3px; height: 0;
+  position: absolute; inset-inline-start: .9rem; top: 0; width: 3px; height: 0;
   border-radius: 2px; background: var(--doc-accent); opacity: 0;
   transition: transform var(--dur) var(--ease), height var(--dur) var(--ease), opacity var(--dur) var(--ease);
   pointer-events: none;
@@ -48,6 +53,27 @@
    browser re-styles every block of the note whenever one is put in or taken
    out. What follows what is the engine's business (see the classes "cont" and
    "noindent"), and space between siblings comes from collapsing margins. */
+
+/* ── what keeps its own direction ──────────────────────────── */
+/* TeX, code and addresses are written from the left wherever they stand. KaTeX
+   lays a formula out in boxes: in a line written from the right they would be
+   put in the wrong order, and the brackets of $[a,b)$ mirrored. */
+.tex, .katex, .verbatim, .unsupported pre, code, .link.mono, .cite-key, .tex-error, .tex-unknown, .env-label,
+.unsupported-label { direction: ltr; unicode-bidi: isolate; }
+/* A number or a name that the engine wrote does not mix with the words beside it:
+   "1.", "(a)" and "Theorem 2" stay as they are next to a word written the other way. */
+.sec-num, .toc-num, .thm-head, .proof-head, .cap-label, .ref, .cite, .fn-ref, .qed { unicode-bidi: isolate; }
+
+/* ── what is too wide for its line ─────────────────────────── */
+/* A formula or a box that cannot be broken sticks out where its line ends, and the pane scrolls
+   to it. A line written from the right ends on the left, which is where the pane begins, and
+   nothing scrolls to before its beginning. So a block of such lines that holds something too
+   wide for it is scrolled by itself. The page finds those blocks and marks them (Preview#fit):
+   a block that scrolls cuts off whatever hangs out of it, above and below as well, and that is
+   not to happen to every paragraph of a note in Hebrew. On paper nothing scrolls. */
+@media screen {
+  .wide { overflow-x: auto; overflow-y: hidden; }
+}
 
 /* ── paragraphs ────────────────────────────────────────────── */
 p, .p { margin: 0 0 .85em; }
@@ -103,7 +129,7 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .link.disabled { color: var(--ink-dim); text-decoration: line-through; }
 .ref.missing, .cite-key { color: var(--err); font-weight: 700; cursor: help; }
 .cite-key { font: .86em var(--font-mono); }
-.fn-ref { font-size: .7em; padding-left: .08em; }
+.fn-ref { font-size: .7em; padding-inline-start: .08em; }
 .flash { animation: flash 1.4s var(--ease); }
 @keyframes flash {
   0%, 35% { background: color-mix(in srgb, var(--doc-accent) 34%, transparent); box-shadow: 0 0 0 .3em color-mix(in srgb, var(--doc-accent) 34%, transparent); }
@@ -119,7 +145,7 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .sec-subsection { font-size: 1.18em; }
 .sec-subsubsection { font-size: 1.05em; }
 .sec-paragraph, .sec-subparagraph { font-size: 1em; margin: 1.1em 0 .3em; }
-.sec-num { margin-right: .75em; color: var(--doc-accent); font-variant-numeric: lining-nums; }
+.sec-num { margin-inline-end: .75em; color: var(--doc-accent); font-variant-numeric: lining-nums; }
 .sec-part .sec-num { display: block; margin: 0 0 .3em; font-size: .6em; font-weight: 400; letter-spacing: .08em; }
 
 .title-block { margin: .6em 0 2.2em; text-align: center; }
@@ -135,12 +161,14 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .toc a { color: inherit; }
 .toc a:hover { color: var(--doc-link); }
 .toc-l0 { margin-top: .5em; font-weight: 700; }
-.toc-l2 { padding-left: 1.6em; font-size: .95em; }
-.toc-l3 { padding-left: 3.4em; font-size: .9em; }
-.toc-num { display: inline-block; min-width: 1.9em; margin-right: .35em; color: var(--ink-dim); }
+.toc-l2 { padding-inline-start: 1.6em; font-size: .95em; }
+.toc-l3 { padding-inline-start: 3.4em; font-size: .9em; }
+.toc-num { display: inline-block; min-width: 1.9em; margin-inline-end: .35em; color: var(--ink-dim); }
 
 /* ── formulas ──────────────────────────────────────────────── */
 .katex { font-size: calc(var(--math-scale, 1) * 1em); }
+/* Words inside a formula, \text{...}, in the note's Hebrew face where they are Hebrew. */
+.katex .text { font-family: KaTeX_Main, "Lemma Hebrew Book", "Times New Roman", serif; }
 .tex-display { margin: .95em 0; text-align: center; }
 /* Wide formulas scroll sideways. The padding keeps tall symbols, and the
    2px strut KaTeX puts after an equation number, inside the scrolling box. */
@@ -163,25 +191,31 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 
 /* ── lists ─────────────────────────────────────────────────── */
 .list { margin: .55em 0 .85em; padding: 0; list-style: none; }
-.list > li { display: grid; grid-template-columns: minmax(2.1em, max-content) minmax(0, 1fr); column-gap: .55em; }
+/* A label is as wide as what it says, but leaves the text of its item some room: one that would not
+   (a long formula in \item[...]) is scrolled by itself, as a paragraph too wide for its line is (.wide). */
+.list > li { display: grid; grid-template-columns: fit-content(calc(100% - 7em)) minmax(0, 1fr); column-gap: .55em; }
 .list > li { margin-top: .28em; }
 .list > li:first-child { margin-top: 0; }
-.item-label { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums; }
+.item-label { min-width: 2.1em; text-align: end; white-space: nowrap; font-variant-numeric: lining-nums; }
 .itemize > li > .item-label { color: var(--doc-accent); }
 .item-body > :first-child { margin-top: 0; }
 .item-body > :last-child { margin-bottom: 0; }
 .list .list { margin: .3em 0; }
 .description { margin: .55em 0 .85em; }
-.desc-item { padding-left: 1.6em; margin-top: .28em; }
+.desc-item { padding-inline-start: 1.6em; margin-top: .28em; }
 .desc-item:first-child { margin-top: 0; }
-.desc-item > p:first-child { text-indent: -1.6em; }
+/* The first line of an item hangs out to where the item begins. The room it hangs in is the
+   paragraph's own: what lies outside a paragraph that is scrolled by itself (.wide) is cut off. */
+.desc-item > p:first-child { margin-inline-start: -1.6em; padding-inline-start: 1.6em; text-indent: -1.6em; }
+/* Written against its item, the paragraph hangs out on its own side, and reaches to where the item begins. */
+.desc-item > p[dir]:first-child { margin-inline: 0 -1.6em; }
 .desc-item > :last-child { margin-bottom: 0; }
 
 /* ── theorems and proofs ───────────────────────────────────── */
 .thm {
-  margin: 1.1em 0; padding: .75em 1.1em .75em 1.15em;
-  border-left: 3px solid var(--doc-accent);
-  border-radius: 0 7px 7px 0;
+  margin: 1.1em 0; padding: .75em 1.1em; padding-inline-start: 1.15em;
+  border-inline-start: 3px solid var(--doc-accent);
+  border-start-end-radius: 7px; border-end-end-radius: 7px;
   background: color-mix(in srgb, var(--doc-accent) 7%, transparent);
 }
 .thm > :last-child, .proof > :last-child { margin-bottom: 0; }
@@ -190,21 +224,22 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 .thm-head { font-style: normal; font-weight: 700; }
 .thm-name { color: var(--doc-accent); }
 .thm-note { font-weight: 400; }
-.thm-definition { border-left-color: var(--doc-accent-2); background: color-mix(in srgb, var(--doc-accent-2) 7%, transparent); }
+.thm-definition { border-inline-start-color: var(--doc-accent-2); background: color-mix(in srgb, var(--doc-accent-2) 7%, transparent); }
 .thm-definition .thm-name { color: var(--doc-accent-2); }
-.thm-remark { border-left-color: var(--rule); background: none; padding-top: .2em; padding-bottom: .2em; }
+.thm-remark { border-inline-start-color: var(--rule); background: none; padding-top: .2em; padding-bottom: .2em; }
 .thm-remark .thm-head { font-style: italic; font-weight: 400; }
 .thm-remark .thm-name { color: inherit; }
 .proof { margin: .9em 0 1.2em; }
 .proof-head { font-style: italic; }
-.qed { float: right; margin-left: 1em; }
+.qed { float: inline-end; margin-inline-start: 1em; }
 
 /* ── other environments ────────────────────────────────────── */
 .env { margin: 1em 0; }
 .env > :last-child { margin-bottom: 0; }
-blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px solid var(--rule); color: var(--ink-dim); }
+blockquote.env { margin: 1em 0; padding: .1em 0; padding-inline-start: 1.2em; border-inline-start: 3px solid var(--rule); color: var(--ink-dim); }
 .env-verse { white-space: pre-line; }
 .env-center { text-align: center; }
+/* flushleft and flushright name a side of the page, as they do in LaTeX */
 .env-flushleft { text-align: left; }
 .env-flushright { text-align: right; }
 .env-abstract { margin: 1.4em 2.6em 1.8em; font-size: .93em; }
@@ -219,7 +254,7 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 .env-alertblock > .env-title { color: var(--err); }
 .env-exampleblock { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
 .env-exampleblock > .env-title { color: var(--ok); }
-.env-leftbar { padding-left: 1.1em; border-left: 3px solid var(--rule); }
+.env-leftbar { padding-inline-start: 1.1em; border-inline-start: 3px solid var(--rule); }
 .env-multicols { columns: 2; column-gap: 2em; }
 .env-columns { display: flex; gap: 1.6em; }
 .env-column { flex: 1 1 0; min-width: 0; margin: 0; }
@@ -228,7 +263,7 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 .env-doublespace { line-height: 2.2; } .env-onehalfspace { line-height: 1.9; }
 .env-unknown { position: relative; padding: 1em 1.1em .7em; border: 1px dashed var(--rule); border-radius: 7px; }
 .env-label {
-  position: absolute; top: -.8em; left: .9em; padding: 0 .45em;
+  position: absolute; top: -.8em; inset-inline-start: .9em; padding: 0 .45em;
   background: var(--paper); color: var(--ink-dim); font: 11.5px/1.6 var(--font-mono); font-style: normal;
 }
 
@@ -247,9 +282,11 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 .float .table-wrap { margin: 0; }
 .tabular { margin: 0 auto; border-collapse: collapse; font-variant-numeric: lining-nums tabular-nums; }
 .tabular td { padding: .28em .75em; vertical-align: baseline; }
-.al-l, .al-p { text-align: left; } .al-c { text-align: center; } .al-r { text-align: right; }
+/* In a table written from the right the first column is the one on the right, and
+   an "l" column keeps to the side its row begins on: as LaTeX sets it with bidi. */
+.al-l, .al-p { text-align: start; } .al-c { text-align: center; } .al-r { text-align: end; }
 .al-p { min-width: 8em; }
-.bl { border-left: 1px solid var(--ink-dim); } .br { border-right: 1px solid var(--ink-dim); }
+.bl { border-inline-start: 1px solid var(--ink-dim); } .br { border-inline-end: 1px solid var(--ink-dim); }
 .rule-thin > td { border-top: 1px solid var(--ink-dim); }
 .rule-thick > td { border-top: 2px solid var(--ink); }
 .rule-below-thin > td { border-bottom: 1px solid var(--ink-dim); }
@@ -279,7 +316,8 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 .bib > li { grid-template-columns: minmax(2.4em, max-content) minmax(0, 1fr); }
 .footnotes { margin-top: 2.6em; padding-top: .9em; border-top: 1px solid var(--rule); font-size: .88em; }
 .footnotes .item-label { color: var(--ink-dim); font-size: .85em; }
-.fn-back { margin-left: .25em; font-family: var(--font-ui); }
+.fn-back { display: inline-block; margin-inline-start: .25em; font-family: var(--font-ui); }
+.fn-back:dir(rtl) { transform: scaleX(-1); }   /* the arrow points back the way the line came */
 
 /* Kept still: where the system asks for it, and with the setting appearance.motion,
    which the preview passes on as a class (no rule of the page reaches in here). */
@@ -304,7 +342,7 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 
 @media (max-width: 640px) {
   .page { padding: 1.4rem 1.1rem 40vh; }
-  .marker { left: .3rem; }
+  .marker { inset-inline-start: .3rem; }
   .env-abstract { margin-inline: .8em; }
   .env-multicols { columns: 1; }
   .env-columns { flex-direction: column; }

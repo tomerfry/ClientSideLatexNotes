@@ -14,6 +14,43 @@
  * same list of names and to the contrast its text needs.
  */
 
+/* Hebrew, in the fonts the computer has. Each family below is used for Hebrew
+   letters only (unicode-range), so the Latin beside them keeps its own font,
+   and is the first face of its list that is installed: a book face for the
+   note, a plain one for the source, where the fixed-width fonts of most
+   systems have no Hebrew at all. Nothing is downloaded for them.
+
+   A face that is installed is used whether or not it has the letters, so
+   only fonts that are sure to have Hebrew are named: Cascadia Mono, for one,
+   has it in some versions and not in others, and is left out. */
+@font-face {
+  font-family: "Lemma Hebrew Book";
+  src: local("Frank Ruhl Libre"), local("Frank Ruehl CLM"), local("FrankRuehl"), local("David CLM"), local("David Libre"),
+       local("David"), local("Noto Serif Hebrew"), local("SBL Hebrew"), local("New Peninim MT"), local("Times New Roman");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+@font-face {
+  font-family: "Lemma Hebrew Book";
+  font-weight: 700;
+  src: local("Frank Ruhl Libre Bold"), local("Frank Ruehl CLM Bold"), local("FrankRuehl Bold"), local("David CLM Bold"),
+       local("David Libre Bold"), local("David Bold"), local("Noto Serif Hebrew Bold"), local("New Peninim MT Bold"),
+       local("Times New Roman Bold");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+@font-face {
+  font-family: "Lemma Hebrew Plain";
+  src: local("Miriam Mono CLM"), local("Noto Sans Hebrew"), local("Segoe UI"), local("Arial Hebrew"),
+       local("Liberation Sans"), local("DejaVu Sans"), local("Arial");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+@font-face {
+  font-family: "Lemma Hebrew Plain";
+  font-weight: 700;
+  src: local("Miriam Mono CLM Bold"), local("Noto Sans Hebrew Bold"), local("Segoe UI Bold"), local("Arial Hebrew Bold"),
+       local("Liberation Sans Bold"), local("DejaVu Sans Bold"), local("Arial Bold");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
 :root {
   /* geometry */
   --radius-s: 5px;
@@ -30,8 +67,8 @@
 
   /* type */
   --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, Menlo, monospace;
-  --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, Menlo, "Lemma Hebrew Plain", monospace;
+  --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", "Lemma Hebrew Book", Georgia, "Times New Roman", serif;
   --ui-size: 13px;
   /* A thirteenth of it: the sizes of the interface's text are multiples of this, so that all of it
      follows the setting. calc(var(--u) * 12) is 12px while the text is 13px. */

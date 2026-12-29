@@ -1506,7 +1506,7 @@ try {
 
     // "Defaults" puts back what is in sight: under a search, the rows that the search shows.
     await row('editor.lineNumbers').locator('.switch').click();
-    await tab.locator('.settings-search').fill('line numbers');
+    await tab.locator('.settings-search').fill('line numbers gutter');
     assert.deepEqual(await shown(), ['editor.lineNumbers']);
     const defaults = tab.locator('.settings-category[aria-label="Editor"] .settings-restore');
     assert.equal(await defaults.getAttribute('title'), 'Put the 1 setting of Editor shown here back to its default');
