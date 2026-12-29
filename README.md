@@ -24,6 +24,7 @@ the jsDelivr CDN).
 | ✅ | Context-aware autocomplete: commands with their symbols, environments, labels, the note's own macros; arguments as places to fill in, also one template inside another; environments that close themselves ([how it works](docs/frontend.md#suggestions-and-reflexes)) |
 | ✅ | Notes library: kept in the browser, search, trash, an outline, `.tex` and zip import / export, print; safe with two tabs open ([how it works](docs/frontend.md#notes)) |
 | ✅ | Math themes (chalkboard, blueprint, graph paper, manuscript, Monokai, midnight, daylight, or the system's day and night) and a setting for everything: searchable, with every colour, font and behaviour changeable, as JSON, and as a file to carry to another browser ([how it works](docs/frontend.md#settings)) |
+| ✅ | Notes in Hebrew, and any text written from the right: each paragraph set from its own side with its formulas left as they are, the names Hebrew has for theorems, proofs and dates, and an editor that keeps commands in order inside a Hebrew line ([how it works](docs/frontend.md#text-written-from-the-right)) |
 | ⬜ | Keys you can rebind, and a command palette |
 | ⬜ | Interactive lessons |
 

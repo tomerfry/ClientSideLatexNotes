@@ -216,6 +216,122 @@ a note of 1 600 blocks that was the difference between 340 ms and 60 ms per
 keystroke. "The paragraph after a heading" and the like are classes set by the
 engine, and space between siblings comes from collapsing margins.
 
+## Text written from the right
+
+The engine says which way the note and each of its blocks is written
+([engine.md](engine.md#languages-and-directions)). The page does the rest.
+
+**The note.** The preview puts the note's direction on its page and its
+language on its text (`dir` on `.page`, `lang` on `.doc`).
+`styles/document.css` is written in logical properties
+(`padding-inline-start`, `border-inline-start`, `margin-inline-start`), so
+the rule beside a theorem, the indent of a list and the margin of a quotation
+are on the side where the lines begin, in either direction, without a second
+stylesheet. The number of an equation stands where the line ends, which is
+the left in a note written from the right; `preview.equationNumbers` moves it
+to where the line begins.
+
+**What is too wide for its line.** A formula or a box that cannot be broken
+sticks out where its line ends. In a line from the left that is the right,
+and the pane scrolls to it. A line from the right ends on the left, where the
+pane begins, and nothing scrolls to before its beginning: the formula would
+be cut off for good. (The pane cannot simply be turned round: its scrollbar
+would change sides with the note, and a Hebrew paragraph of an English note
+would be no better off.) So a block of lines from the right that holds
+something too wide for it is scrolled by itself. `Preview#fit` finds those
+blocks (`scrollWidth > clientWidth`, in a block whose direction is `rtl`) and
+gives them the class `wide`, after every change of the note, when its
+formulas are typeset, when its fonts arrive and when the pane changes size;
+`document.css` makes a `.wide` block scroll sideways. Only those blocks are
+touched, because a block that scrolls cuts off whatever hangs out of it,
+above and below as well, and that is not to happen to every paragraph of a
+note in Hebrew. A marked block is not moved up or down either: the foot of a
+tall formula hangs below the last line of many a paragraph, and a selection
+dragged past the edge would scroll to it. Blocks written from the left are
+left as they always were, in either kind of note.
+
+The measuring is done in the frame in which the width changed, where that
+can be known beforehand (the window is resized, a pane beside this one is
+shown or hidden); the observer of the note's own size speaks after a frame
+has been measured, and a block it reports is marked in the next one. A
+block that is typed in is built again with every result: if it was scrolled
+sideways, the one that takes its place is scrolled as far once it is marked
+(`Preview#keepScroll`), so a reader at the far end of a long formula is not
+thrown back to its beginning at every pause.
+
+The label of a list item (`\item[…]`) is a line of its own beside the text
+of the item. It is as wide as what it says, but leaves the text seven ems:
+a label that would not is marked and scrolled in the same way, in either
+direction, since it has no room to stick out into.
+
+**The source.** Left to itself, the browser orders a line by its letters
+alone. In a line of Hebrew the backslash of `\textbf` lands behind the name,
+the last brace of `\ref{thm:main}` in front of the command, and `$[a,b)$`
+comes out as `(a,b]$`. `src/editor/direction.js` tells the editor, line by
+line, which way the line is written (from the right if most of the letters
+of its own words are: commands, keys and formulas are not words), and which
+parts of it keep their order from the left whatever is around them (a
+formula, and a command with those of its arguments that hold no such
+letter). The second holds in a line written from the left as well: a formula
+between two Hebrew words of an English sentence would be turned with them. In
+a line from the right, a part that stands between two words from the left is
+one piece with them: `(Theorem \ref{thm:main} below)` is a single stretch
+from the left, which is how the browser shows it in any case. The editor has
+to be told, because it does not work that out for itself: given the command
+alone it takes the three pieces in the order of the text, and the cursor then
+goes through them the wrong way. A part at either end of such words belongs
+to neither side and stays a piece of its own.
+
+What is selected is painted by the editor, and Home and End are the editor's:
+both are right in a line written both ways only with the two corrections of
+the editor's code that *Third-party code* below describes. One limit is
+CodeMirror's own: a line of more than 4,096 characters is treated as written
+one way, so in such a line a selection among Hebrew words is painted as if
+they were English ones.
+
+A line that is commented out reads as it did before, since what follows its
+`%` is laid out as the line it would be, and what follows a `%` in that as
+well: one after the other, however many there are (an address with `%20` in
+it has thousands). Each such line is read by itself, though: a formula that
+began in the comment of the line above is not known to be one, and neither
+is one that runs over several lines of a `comment` environment. (The other
+choice, to read comments on from line to line, would let one `$` in a
+remark about a price turn every commented line below it into a formula.)
+A line without a letter written from
+the right is left as it was, so a note in English costs one test for each
+line shown. `editor.direction` puts every line on one side for those who
+want that. `layoutOf()` is the reading and `decorate()` what the editor is
+told; neither needs an editor, and the tests use them as they are.
+
+Of a line too long to be shown whole the editor draws pieces, and names each
+as a range of its own: such a line is laid out once, not once for each piece
+(which told the editor every part twice, and it stopped asking). One limit
+remains with `editor.wordWrap` off and a line longer than the pane: lines
+from the left begin at the left end of what can be scrolled and lines from
+the right at its right end, so the two kinds are not in sight together.
+
+**Fonts.** Computer Modern has no Hebrew, and neither have the fixed-width
+fonts of most systems. The font lists therefore end in two families of the
+page's own, "Lemma Hebrew Book" for the note and "Lemma Hebrew Plain" for the
+source, declared in `styles/tokens.css` from `local()` sources with a
+`unicode-range` of Hebrew: the first installed font that is sure to have the
+letters is used for them, and the Latin beside them keeps its own font.
+Nothing is downloaded, so what Hebrew looks like depends on the fonts the
+computer has.
+
+**The interface** is in English, and written from the left. What it shows of
+a note is written the note's way: its name in the list and the line a search
+found (`dir="auto"`), and its outline. A name inside a sentence of the
+interface is isolated (`isolate()` in `src/core/util.js`), so that the
+question mark of "Delete “…” for good?" stays at the end of the question.
+Search does not tell apart what most people do not type: capitals, and the
+points of Hebrew and Arabic.
+
+The settings are `document.language` and `document.direction` (passed to the
+engine as its options), `editor.direction` and `preview.equationNumbers`.
+"Open the example in Hebrew", in the notes menu, opens
+`assets/notes/hebrew.tex`.
+
 ## Notes
 
 A note is one record in the browser's IndexedDB (database `lemma`, store
@@ -636,13 +752,53 @@ them, including `vendor/THIRD-PARTY-LICENSES.md`. Nothing is fetched from a
 CDN at run time except the Python runtime.
 
 A bundle is made from each package as it is published, with one kind of
-exception: where a published file would not work once it is bundled, the
-bundle is made from a corrected copy of that file. The corrections are listed
+exception: where a published file would not work once it is bundled, or does
+something wrong that the app cannot get around, the bundle is made from a
+corrected copy of that file. The corrections are listed
 in `tools/vendor.mjs` (`CORRECTIONS`) and repeated in `vendor/README.md`; each
 is written for one version of one package, and the build stops if that version
-or the text it corrects has changed. There is one: the Emacs keymap marks the
-two calls that fill its table of keys as free of side effects, so a bundler
-drops them and the keymap is left without a single key.
+or the text it corrects has changed. There are three.
+
+- **The Emacs keys.** The Emacs keymap marks the two calls that fill its
+  table of keys as free of side effects, so a bundler drops them and the
+  keymap is left without a single key. The marks are taken off.
+- **A selection in a line that is written both ways.** CodeMirror paints a
+  selection itself (the browser's own is hidden), and reckons where the
+  selected text stands from the two ends of each piece of a line that is
+  written one way. In a line with Hebrew and a formula in it the reckoning
+  fails. It stops at the first piece that begins behind the selection, as if
+  the pieces came in the order of the text; they come in the order of the
+  screen, and Hebrew words with a number or a formula among them come last
+  piece first. It has the space at which a row is broken stand where the
+  browser does not put it, so a Hebrew word at the end of a broken row was
+  not painted. And a selection that goes on into the next line is extended
+  to the sides by the direction of the editor, not of the line: one that
+  ended where a line of Hebrew begins (a line above it, selected whole)
+  painted the whole of that line. In such a line the browser is now asked
+  where the selected text of a row stands (`rowRects`, added to the file),
+  and the sides are those of the line the selection is in.
+- **The ends of a row.** Where long lines are wrapped, CodeMirror takes the
+  positions at the two edges of a row on the screen for the two ends of the
+  row in the text. In a row that begins or ends with a part written the
+  other way they are not: a line of Hebrew that ends with a formula ends, on
+  the screen, where the formula begins. End went there and not to the end of
+  the line, Home stopped behind an `\item` that begins a line of Hebrew, and
+  a selection that reached such a part was painted without it. In such a
+  line the ends of a row are looked for by where the text stands (`rowInText`,
+  added to the file: what comes before the row is above it, what comes after
+  is below), for the keys and for the selection.
+
+The last two are not about bundling. They are here because the app cannot
+get around them: the painter and the motion of the cursor are not parts an
+extension can replace, and without them a note in Hebrew cannot be selected
+in with any confidence. Both leave a line from the left that is written from
+the left to the code as it was published (the same rectangles, the same
+places for Home and End: compared over some 1,200 selections), and
+`tests/e2e/browser.mjs` selects text of the other kinds and presses the keys.
+They are written to be given back: each is what a report to CodeMirror would
+say. One thing follows for the app's own theme: a line has the same padding
+on its two sides whichever way it is written, because the painter takes the
+sides of all lines from the first line it finds.
 
 `npm run vendor -- --workdir <dir> --no-install` builds from the packages that
 are installed in `<dir>` already, after checking that they are the pinned
@@ -653,10 +809,10 @@ versions, and fetches nothing.
 | Command | What it runs |
 |---|---|
 | `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to
