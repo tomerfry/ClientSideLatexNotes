@@ -1,0 +1,83 @@
+"""Compile a note: LaTeX source -> blocks of HTML plus everything the UI needs."""
+
+from __future__ import annotations
+
+from .parser import Parser
+from .render import Renderer, note_title
+from .state import Options, State
+
+REF_HINT = "Define it with \\label{...} next to the thing you want to reference."
+
+
+def _adopt_definitions(state: State, preamble: State) -> None:
+    """Carry the shared preamble's definitions into a document's state."""
+    state.macros.update(preamble.macros)
+    state.optional_macros.update(preamble.optional_macros)
+    state.math_defs.update(preamble.math_defs)
+    state.user_envs.update(preamble.user_envs)
+    state.theorems.update(preamble.theorems)
+    state.theorem_style = preamble.theorem_style
+    state.within.update(preamble.within)
+    state.packages.extend(preamble.packages)
+    for counter in preamble.counters:
+        state.counters.setdefault(counter, 0)
+
+
+def compile_source(source: str, raw_options: dict | None = None) -> dict:
+    """Compile ``source`` and return a JSON-serialisable result.
+
+    Never raises on bad LaTeX: problems are reported in ``diagnostics``.
+    """
+    options = Options(raw_options)
+    state = State(source, options)
+    if options.preamble.strip():
+        preamble = State(options.preamble, options)
+        preamble.quiet = True
+        Parser(options.preamble, preamble).parse_document()
+        _adopt_definitions(state, preamble)
+
+    nodes = Parser(source, state).parse_document()
+
+    for key, start, end in state.ref_uses:
+        if key not in state.labels:
+            state.diag("warning", "undefined-ref", f"reference to undefined label '{key}'", start, end, hint=REF_HINT)
+
+    renderer = Renderer(state)
+    blocks = renderer.document(nodes)
+
+    to_editor = state.lines.to_editor
+    outline = []
+    for entry in state.outline:
+        item = dict(entry)
+        item["pos"] = to_editor(entry["pos"])
+        if entry["kind"] == "section":
+            item["html"] = renderer.heading_html.get(entry["id"], "")
+        outline.append(item)
+
+    diagnostics = sorted(state.diagnostics, key=lambda d: (d["from"], d["to"]))
+    labels = {
+        key: {"kind": info["kind"], "num": info["num"], "id": info["id"], "title": info.get("title", ""),
+              "line": info["line"], "pos": to_editor(info["pos"])}
+        for key, info in state.labels.items()
+    }
+    return {
+        "blocks": blocks,
+        "mathDefs": "".join(state.math_defs.values()),
+        "macros": [{"name": name, "nargs": macro.nargs, "body": macro.body} for name, macro in state.macros.items()],
+        "environments": sorted(set(state.user_envs) | {n for n, t in state.theorems.items() if n not in _BUILTIN}),
+        "outline": outline,
+        "labels": labels,
+        "bib": list(state.bib),
+        "diagnostics": diagnostics,
+        "title": note_title(state, nodes),
+        "stats": {
+            "words": renderer.words,
+            "chars": len(source),
+            "lines": len(state.lines.starts),
+            "formulas": renderer.formulas,
+            "blocks": len(blocks),
+        },
+    }
+
+
+from .state import BUILTIN_THEOREMS as _BUILTIN  # noqa: E402  (kept next to its single use)
