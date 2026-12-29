@@ -17,7 +17,8 @@ GitHub Pages. All changes therefore arrive through pull requests.
 
 - **No build step.** The browser runs the files in the repository as they are:
   plain ES modules, plain CSS. Third-party code is vendored under `vendor/`
-  with its licence and a script that reproduces it.
+  with its licence. To change a version, edit `tools/vendor/package.json` and
+  run `npm run vendor`; commit the regenerated `vendor/` with it.
 - **The engine is pure Python.** `python/texnotes/` may import only the
   standard library, so it loads under Pyodide without downloading packages and
   can be tested natively. A test enforces this.
@@ -27,13 +28,27 @@ GitHub Pages. All changes therefore arrive through pull requests.
   (`/ClientSideLatexNotes/`), so never start a URL with `/`.
 - **Every colour is a token.** Components use the custom properties from
   `styles/tokens.css`; a hard-coded colour breaks theming.
+- **No sibling selectors in `styles/document.css`.** `+` and `~` make the
+  browser re-style the whole note on every edit
+  ([why](docs/frontend.md#the-notes-stylesheet)); have the engine set a class.
+- **Every option is in the schema.** A new setting is an entry in
+  `src/core/settings-schema.js`, with its default and description, and is read
+  through the settings store.
 - **Test what you add.** Engine behaviour goes in `tests/python/`, browser-side
-  logic that can run without a DOM goes in `tests/js/`.
+  logic that can run without a DOM goes in `tests/js/`, and what only a browser
+  can show goes in `tests/e2e/browser.mjs`.
 
 ## Tests
 
 ```sh
-npm run check      # syntax of every JS file, import targets, engine manifest
+npm run check      # syntax of every JS file, import targets, engine manifest, versions
 npm run test:py    # python -m unittest discover -s tests/python
-npm run test:js    # node --test
+npm run test:js    # node --test (some tests run the Python engine too)
+
+npm run setup:e2e  # once: installs pyodide and playwright-core into tests/e2e/
+npm run test:wasm  # the Python tests on Pyodide, the runtime the browser uses
+npm run test:e2e   # the app in the installed Chrome or Edge (--headed to watch)
 ```
+
+CI runs all of them on every pull request; the browser check runs against the
+built site, under the path GitHub Pages serves it from.

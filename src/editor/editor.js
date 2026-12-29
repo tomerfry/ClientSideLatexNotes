@@ -1,0 +1,220 @@
+/* The source editor: CodeMirror 6 set up for LaTeX and driven by settings.
+ *
+ * Every `editor.*` setting maps to one reconfigurable piece (a Compartment),
+ * so changing a setting never rebuilds the editor or loses its history.
+ *
+ * Results that come back from the engine describe an older version of the
+ * text. snapshot() / mapPos() / mapBack() translate positions between that
+ * version and what is in the editor now, so problem markers and the preview
+ * stay in the right place while you keep typing.
+ */
+
+import {
+  Compartment, EditorSelection, EditorState, EditorView, Prec, bracketMatching, closeBrackets, closeBracketsKeymap,
+  crosshairCursor, defaultKeymap, drawSelection, dropCursor, foldGutter, foldKeymap, highlightActiveLine,
+  highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars, history, historyKeymap,
+  indentOnInput, indentUnit, indentWithTab, keymap, lineNumbers, lintGutter, lintKeymap, placeholder,
+  rectangularSelection, scrollPastEnd, search, searchKeymap, setDiagnostics,
+} from '../../vendor/codemirror/codemirror.js';
+import { h } from '../core/dom.js';
+import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
+import { latexPairs } from './pairs.js';
+import { editorTheme } from './theme.js';
+
+/* setting -> extension. Order here is the order of the gutters. */
+const OPTIONS = {
+  'editor.lintGutter': (on) => (on ? lintGutter() : []),
+  'editor.lineNumbers': (on) => (on ? lineNumbers() : []),
+  'editor.foldGutter': (on) => (on ? foldGutter({ openText: '\u25be', closedText: '\u25b8' }) : []),
+  'editor.wordWrap': (on) => (on ? EditorView.lineWrapping : []),
+  'editor.tabSize': (size) => [EditorState.tabSize.of(size), indentUnit.of(' '.repeat(size))],
+  'editor.indentEnvironments': (on) => (on ? latexIndent : []),
+  'editor.highlightActiveLine': (on) => (on ? [highlightActiveLine(), highlightActiveLineGutter()] : []),
+  'editor.bracketMatching': (on) => (on ? bracketMatching() : []),
+  'editor.selectionMatches': (on) => (on ? highlightSelectionMatches() : []),
+  'editor.scrollPastEnd': (on) => (on ? scrollPastEnd() : []),
+  'editor.closeBrackets': (on) => (on ? [latexPairs, closeBrackets(), keymap.of(closeBracketsKeymap)] : []),
+  'editor.spellcheck': (on) => EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false' }),
+};
+
+const CSS_VARIABLES = {
+  'editor.fontSize': ['--editor-font-size', (value) => `${value}px`],
+  'editor.lineHeight': ['--editor-line-height', (value) => String(value)],
+  'editor.fontFamily': ['--editor-font', (value) => value.trim()],
+};
+
+async function loadKeymap(name) {
+  if (name === 'vim') return (await import('../../vendor/codemirror/vim.js')).vim({ status: true });
+  if (name === 'emacs') return (await import('../../vendor/codemirror/emacs.js')).emacs();
+  return [];
+}
+
+function diagnosticNode(diagnostic) {
+  return h(
+    'div',
+    h('span', diagnostic.message),
+    diagnostic.code ? h('span', { class: 'diag-code' }, diagnostic.code) : null,
+    diagnostic.hint ? h('div', { class: 'diag-hint' }, diagnostic.hint) : null,
+  );
+}
+
+export function createEditor({ parent, text = '', settings, keys: extraKeys = [], onChange = () => {}, onCursor = () => {} }) {
+  const compartments = Object.fromEntries(Object.keys(OPTIONS).map((key) => [key, new Compartment()]));
+  const keys = new Compartment();
+  const dark = new Compartment();
+  let keymapExtension = [];
+  let isDark = true;
+
+  /* Changes made since each snapshot that is still in use. */
+  const tracked = new Map();
+  let nextSnapshot = 1;
+
+  const listener = EditorView.updateListener.of((update) => {
+    if (update.docChanged) {
+      for (const [id, changes] of tracked) tracked.set(id, changes ? changes.compose(update.changes) : update.changes);
+      onChange(update);
+    }
+    if (update.docChanged || update.selectionSet) onCursor(update.state.selection.main.head, update);
+  });
+
+  const extensions = () => [
+    keys.of(keymapExtension),
+    Prec.high(keymap.of(extraKeys)),
+    ...Object.entries(OPTIONS).map(([key, build]) => compartments[key].of(build(settings.get(key)))),
+    highlightSpecialChars(),
+    history(),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    rectangularSelection(),
+    crosshairCursor(),
+    indentOnInput(),
+    latexLanguage,
+    latexFolding,
+    search({ top: true }),
+    placeholder('Write LaTeX here \u2014 the preview follows as you type.'),
+    EditorView.contentAttributes.of({ 'aria-label': 'LaTeX source', autocapitalize: 'off', autocorrect: 'off' }),
+    keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...lintKeymap, indentWithTab]),
+    dark.of(EditorView.darkTheme.of(isDark)),
+    editorTheme,
+    listener,
+  ];
+
+  const view = new EditorView({ parent, state: EditorState.create({ doc: text, extensions: extensions() }) });
+
+  const applyVariable = (key) => {
+    const [name, format] = CSS_VARIABLES[key];
+    const value = format(settings.get(key));
+    if (value) view.dom.style.setProperty(name, value);
+    else view.dom.style.removeProperty(name);
+    view.requestMeasure();
+  };
+  Object.keys(CSS_VARIABLES).forEach(applyVariable);
+
+  let keymapRequest = 0;
+  const applyKeymap = async (name) => {
+    const request = ++keymapRequest;
+    let extension = [];
+    try {
+      extension = await loadKeymap(name);
+    } catch (error) {
+      console.error(`could not load the ${name} key bindings`, error);
+    }
+    if (request !== keymapRequest) return;
+    keymapExtension = extension;
+    view.dispatch({ effects: keys.reconfigure(extension) });
+  };
+  if (settings.get('editor.keymap') !== 'default') applyKeymap(settings.get('editor.keymap'));
+
+  const stopWatching = settings.watch('editor.', (value, key) => {
+    if (key in OPTIONS) view.dispatch({ effects: compartments[key].reconfigure(OPTIONS[key](value)) });
+    else if (key in CSS_VARIABLES) applyVariable(key);
+    else if (key === 'editor.keymap') applyKeymap(value);
+  });
+
+  const clamp = (pos) => Math.max(0, Math.min(view.state.doc.length, pos));
+
+  return {
+    view,
+
+    get text() {
+      return view.state.doc.toString();
+    },
+
+    get cursor() {
+      return view.state.selection.main.head;
+    },
+
+    /** Replace the whole document (another note): history and snapshots start over. */
+    setText(next) {
+      tracked.clear();
+      view.setState(EditorState.create({ doc: next, extensions: extensions() }));
+    },
+
+    focus() {
+      view.focus();
+    },
+
+    /** The current text, and an id under which later edits are remembered. */
+    snapshot() {
+      const id = nextSnapshot++;
+      tracked.set(id, null);
+      return { id, text: view.state.doc.toString() };
+    },
+
+    release(id) {
+      tracked.delete(id);
+    },
+
+    /** A position in the snapshot's text -> the same place in the current text. */
+    mapPos(id, pos, assoc = 1) {
+      const changes = tracked.get(id);
+      return clamp(changes ? changes.mapPos(Math.max(0, Math.min(changes.length, pos)), assoc) : pos);
+    },
+
+    /** A position in the current text -> where it was in the snapshot's text. */
+    mapBack(id, pos) {
+      const changes = tracked.get(id);
+      return changes ? changes.invertedDesc.mapPos(clamp(pos), -1) : pos;
+    },
+
+    /** Show problems found in the snapshot `id` (or in the current text if null). */
+    setDiagnostics(id, diagnostics) {
+      const list = [];
+      for (const diagnostic of diagnostics) {
+        const from = id === null ? clamp(diagnostic.from) : this.mapPos(id, diagnostic.from, 1);
+        const to = Math.max(from, id === null ? clamp(diagnostic.to) : this.mapPos(id, diagnostic.to, -1));
+        list.push({
+          from,
+          to,
+          severity: diagnostic.severity,
+          message: diagnostic.message,
+          renderMessage: () => diagnosticNode(diagnostic),
+        });
+      }
+      list.sort((a, b) => a.from - b.from || a.to - b.to);
+      view.dispatch(setDiagnostics(view.state, list));
+    },
+
+    /** Put the cursor at `pos` and bring it into view. */
+    reveal(pos, { focus = true, select = 0 } = {}) {
+      const anchor = clamp(pos);
+      view.dispatch({
+        selection: EditorSelection.range(anchor, clamp(anchor + select)),
+        effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+        userEvent: 'select',
+      });
+      if (focus) view.focus();
+    },
+
+    setDark(value) {
+      isDark = Boolean(value);
+      view.dispatch({ effects: dark.reconfigure(EditorView.darkTheme.of(isDark)) });
+    },
+
+    destroy() {
+      stopWatching();
+      view.destroy();
+    },
+  };
+}

@@ -1,0 +1,10 @@
+{
+  "name": "lemma-e2e",
+  "private": true,
+  "description": "Tools for the end-to-end checks: the Pyodide runtime for Node, and a driver for the installed browser. Not part of the app.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.66.1",
+    "pyodide": "314.0.8"
+  }
+}

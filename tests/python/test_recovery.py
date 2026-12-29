@@ -67,6 +67,15 @@ class DiagnosticTest(unittest.TestCase):
     def test_a_clean_note_has_no_diagnostics(self):
         self.assertEqual(compile_tex(SAMPLE)["diagnostics"], [])
 
+    def test_the_notes_that_ship_with_the_app_are_clean(self):
+        notes = sorted((ROOT / "assets" / "notes").glob("*.tex"))
+        self.assertTrue(notes)
+        for note in notes:
+            with self.subTest(note=note.name):
+                result = compile_tex(note.read_text(encoding="utf-8"))
+                self.assertEqual(result["diagnostics"], [])
+                self.assertTrue(result["title"])
+
 
 class RecoveryTest(unittest.TestCase):
     def test_unclosed_math_only_damages_its_paragraph(self):
@@ -74,6 +83,43 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(len(result["blocks"]), 2)
         self.assertIn('<span class="tex-error" data-o="7">$</span>x + y here.', result["blocks"][0]["html"])
         self.assertEqual(result["blocks"][1]["html"], '<p>Fine <span class="tex" data-o="5">z</span> there.</p>')
+
+    def test_unclosed_math_reports_one_problem_not_one_per_command(self):
+        # The formula's commands are read as text; flagging each as unknown would bury the cause.
+        self.assertEqual(codes("Half typed $\\alpha + \\beta"), ["unclosed-math"])
+        self.assertEqual(codes("Half typed \\(\\alpha"), ["unclosed-math"])
+        # ...but only in that paragraph
+        self.assertEqual(codes("Half $\\alpha\n\nNext \\nosuchthing here"), ["unclosed-math", "unknown-command"])
+        self.assertEqual(codes("\\begin{itemize}\\item a $\\alpha\n\n\\item \\nosuch\\end{itemize}"),
+                         ["unclosed-math", "unknown-command"])
+
+    def test_a_brace_left_open_costs_one_formula_not_the_paragraph(self):
+        source = "like $e^{i\\pi + 1 = 0$, or $x$ and \\(\\frac{a}{b\\) too"
+        result = compile_tex(source)
+        markup = result["blocks"][0]["html"]
+        self.assertEqual(markup.count('class="tex"'), 3)
+        self.assertNotIn("tex-error", markup)
+        self.assertIn('<span class="tex" data-o="5">e^{i\\pi + 1 = 0</span>, or <span class="tex" data-o="27">x</span>', markup)
+        problems = result["diagnostics"]
+        self.assertEqual([d["code"] for d in problems], ["math-brace", "math-brace"])
+        self.assertEqual([source[d["from"]:d["to"]] for d in problems], ["{", "{"])
+        self.assertEqual([d["from"] for d in problems], [8, source.rindex("{")])
+
+    def test_a_brace_left_open_in_a_displayed_formula(self):
+        for source in ("\\[ \\frac{a}{b \\] after", "$$ \\frac{a}{b $$ after"):
+            with self.subTest(source=source):
+                result = compile_tex(source)
+                self.assertEqual([b["kind"] for b in result["blocks"]], ["dmath", "para"])
+                self.assertIn(">\\frac{a}{b</div>", result["blocks"][0]["html"])
+                self.assertEqual([(d["code"], d["from"]) for d in result["diagnostics"]], [("math-brace", 11)])
+
+    def test_a_dollar_sign_in_a_group_is_still_an_unclosed_formula(self):
+        # "costs $5": nothing suggests the formula was meant to end at the next one's "$"
+        result = compile_tex("\\textbf{costs $5} and then $x$ more")
+        self.assertEqual([d["code"] for d in result["diagnostics"]], ["unclosed-math"])
+        self.assertIn('<span class="tex" data-o="27">x</span>', result["blocks"][0]["html"])
+        self.assertEqual(codes("no close $\\frac{a}{b here"), ["unclosed-math"])
+        self.assertEqual(codes("\\begin{itemize}\\item $\\frac{a}{b \\end{itemize} $x$"), ["unclosed-math"])
 
     def test_auto_paired_dollars_are_harmless(self):
         result = compile_tex("Typing $$ right now")
@@ -103,7 +149,7 @@ class RecoveryTest(unittest.TestCase):
             with self.subTest(opener=opener):
                 result = compile_tex(opener + "\n\n\\subsection{Next}\nafter")
                 self.assertEqual([b["kind"] for b in result["blocks"]][1:], ["heading", "para"])
-                self.assertEqual(result["blocks"][2]["html"], "<p>after</p>")
+                self.assertEqual(result["blocks"][2]["html"], '<p class="noindent">after</p>')
                 self.assertEqual({d["code"] for d in result["diagnostics"]}, {"unclosed-env"})
 
     def test_sections_inside_plain_containers_are_fine(self):
@@ -160,6 +206,9 @@ class RobustnessTest(unittest.TestCase):
         "mutual recursion": "\\newcommand{\\a}{\\b}\\newcommand{\\b}{\\a}\\a",
         "recursive environment": "\\newenvironment{e}{\\begin{e}}{\\end{e}}\\begin{e}x\\end{e}",
         "recursive math macro": "\\newcommand{\\o}[1][x]{\\o[#1]}$\\o$",
+        "doubling recursion": "\\newcommand{\\a}[1]{\\a{#1#1}}\\a{xx} $\\a{xx}$",
+        "doubling recursion in a formula": "\\newcommand{\\o}[2][x]{\\o[#1]{#2#2}}$\\o{yy}$",
+        "doubling environment": "\\newenvironment{e}[1]{\\begin{e}{#1#1}}{\\end{e}}\\begin{e}{xx}x\\end{e}",
     }
 
     def test_pathological_input_is_survived(self):

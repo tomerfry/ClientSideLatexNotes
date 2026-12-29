@@ -14,6 +14,10 @@ from .lexer import LineIndex
 SEVERITIES = ("error", "warning", "info")
 MAX_DIAGNOSTICS = 300
 
+#: What one expansion may produce, in characters. Counting expansions does not
+#: bound a definition that doubles its argument: thirty of them are a gigabyte.
+MAX_EXPANSION_CHARS = 100_000
+
 
 class Node:
     """A node of the document tree. Plain text is stored as ``str``, not Node."""
@@ -49,7 +53,7 @@ class Options:
         self.theorems_within = "section" if raw.get("theoremsWithin") == "section" else "none"
         self.shared_theorem_counter = bool(raw.get("sharedTheoremCounter", False))
         self.smart_quotes = bool(raw.get("smartQuotes", True))
-        self.qed_symbol = str(raw.get("qedSymbol", "∎"))
+        self.qed_symbol = str(raw.get("qedSymbol", "□"))
         self.today = str(raw.get("today") or _today())
         self.preamble = str(raw.get("preamble") or "")
 
@@ -163,6 +167,17 @@ def substitute_args(body: str, args: list[str]) -> str:
         return args[index] if index < len(args) else ""
 
     return _ARG_RE.sub(repl, body)
+
+
+def expansion(body: str, args: list[str]) -> str | None:
+    """``substitute_args``, or None where the result is more than one expansion may produce."""
+    size = len(body)
+    if args and "#" in body:
+        for match in _ARG_RE.finditer(body):
+            token = match.group(1)
+            if token != "#" and int(token) <= len(args):
+                size += len(args[int(token) - 1])
+    return substitute_args(body, args) if size <= MAX_EXPANSION_CHARS else None
 
 
 def braces_balanced(text: str) -> bool:

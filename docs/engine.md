@@ -43,7 +43,7 @@ argument (which KaTeX cannot define). All other user macros are passed on as
 
 | Field | Content |
 |---|---|
-| `blocks` | `[{html, from, to, line, kind}]`, one per top-level block. A block's HTML does not depend on its position, so the preview only touches blocks whose HTML changed. |
+| `blocks` | `[{html, from, to, line, kind}]`, one per top-level block. A block's HTML does not depend on its position, so the preview only touches blocks whose HTML changed: a formula says where it is in the source as an offset from the start of its block (`data-o`). A heading quoted in the table of contents carries no offset: it is a copy, and the heading itself is where its formulas are found and their problems reported. What a stylesheet would need a sibling selector for is a class instead (`cont` on a paragraph that continues after a displayed formula, `noindent` on the one after a heading): see [the preview's stylesheet](frontend.md#the-notes-stylesheet). |
 | `mathDefs` | `\def…` for every user macro, for the math renderer. |
 | `diagnostics` | `[{severity, code, message, from, to, line, col, hint?}]`, sorted by position. |
 | `outline` | Sections and theorems: `{level, kind, title, html, number, id, pos, line}`. |
@@ -68,10 +68,21 @@ A note is broken most of the time while it is being typed, so:
 * Damage is contained. An unclosed `$` or `{` ends with its paragraph, an
   unclosed formula environment at the next blank line, an unclosed theorem,
   list or table at the next section heading.
+* One problem is reported once. After an unclosed `$` the rest of the
+  paragraph is read as text, so its commands are not also reported as unknown.
+* A formula with a `{` left open still ends at its closing delimiter
+  (`math-brace`, reported at the brace). Deleting one brace therefore costs
+  that formula, not every formula after it in the paragraph. A lone `$` inside
+  a group (`\textbf{costs $5}`) is not treated this way: nothing suggests the
+  formula was meant to run on to the next one.
 * `$$` with nothing after it is an empty formula, not an error: it is what an
   editor leaves behind when it pairs a typed `$`.
-* Nesting is capped (40 levels) and so is macro expansion (200 levels deep,
-  100 000 in total), so no input can hang or overflow the stack.
+* Nesting is capped (40 levels) and so is macro expansion: 200 levels deep and
+  100 000 expansions in all, and, because a definition such as
+  `\newcommand{\a}[1]{\a{#1#1}}` doubles its argument at every step,
+  100 000 characters from one expansion and 2 000 000 from all of them. Past a
+  limit the expansion is left out and reported (`expansion-limit`). No input
+  can hang the engine or overflow its stack.
 
 ## Safety
 
@@ -85,7 +96,8 @@ set of injection payloads in every context a note can put text in.
 ## Tests
 
 ```sh
-python -m unittest discover -s tests/python
+python -m unittest discover -s tests/python     # on the installed Python
+node tests/e2e/engine-in-pyodide.mjs            # the same tests on Pyodide (after npm run setup:e2e)
 ```
 
 `tests/fixtures/sample.tex` is a note that uses most supported constructs and

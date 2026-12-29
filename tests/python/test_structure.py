@@ -19,6 +19,14 @@ class SectionTest(unittest.TestCase):
         self.assertNotIn("sec-num", heads[4])
         self.assertIn("<h4 ", heads[4])
 
+    def test_only_the_paragraph_after_a_heading_is_marked_unindented(self):
+        # The stylesheet cannot say "after a heading" cheaply, so the engine does.
+        blocks = [b["html"] for b in compile_tex("Intro.\n\n\\section{One}\nFirst.\n\nSecond.")["blocks"]]
+        self.assertEqual(blocks[0], "<p>Intro.</p>")
+        self.assertEqual(blocks[2:], ['<p class="noindent">First.</p>', "<p>Second.</p>"])
+        nested = html("\\begin{theorem}\\paragraph{Case} one\n\ntwo\\end{theorem}")
+        self.assertEqual(nested.count('class="noindent"'), 1)
+
     def test_outline(self):
         outline = compile_tex(self.SOURCE)["outline"]
         self.assertEqual([(e["level"], e["number"], e["title"], e["line"]) for e in outline],
@@ -49,6 +57,19 @@ class SectionTest(unittest.TestCase):
         out = compile_tex("\\tableofcontents\n" + self.SOURCE)["blocks"][0]["html"]
         self.assertEqual(out.count("<li"), 5)
         self.assertIn('<li class="toc-l2"><a href="#sec-1-2"><span class="toc-num">1.2</span>Sub two</a></li>', out)
+
+    def test_a_heading_quoted_in_the_contents_has_no_position_of_its_own(self):
+        # The contents show a copy of each title. Where its formulas are in the source,
+        # and what is wrong with them, is for the heading itself to say.
+        source = "% c\n\\tableofcontents\n\\section{The $\\foo + x^2$ theorem \\nosuch}\nText."
+        result = compile_tex(source)
+        toc, heading = result["blocks"][:2]
+        self.assertIn('<span class="tex">\\foo + x^2</span> theorem <span class="tex-unknown" title="unknown command">', toc["html"])
+        self.assertIn('<span class="tex" data-o="13">\\foo + x^2</span>', heading["html"])
+        self.assertEqual(source[heading["from"] + 13], "$")
+        self.assertNotIn("data-o", result["outline"][0]["html"])
+        # ...so text typed above the heading leaves the contents as they are
+        self.assertEqual(compile_tex("New first line.\n\n" + source)["blocks"][1]["html"], toc["html"])
 
     def test_title_block(self):
         source = "\\title{Notes on $\\pi$}\n\\author{Ada \\and Emmy}\n\\date{1843}\n\\maketitle\nBody."
@@ -189,7 +210,7 @@ class TheoremTest(unittest.TestCase):
     def test_proof_ends_with_a_tombstone(self):
         out = html("\\begin{proof}\nFirst.\n\nLast.\n\\end{proof}")
         self.assertEqual(out, '<div class="proof"><p><span class="proof-head">Proof.</span> First.</p>'
-                              '<p>Last. <span class="qed">\u220e</span></p></div>')
+                              '<p>Last. <span class="qed">\u25a1</span></p></div>')
 
     def test_proof_title_and_symbol_option(self):
         out = html("\\begin{proof}[Proof of the lemma] x \\end{proof}", qedSymbol="QED")

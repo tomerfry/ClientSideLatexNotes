@@ -19,7 +19,7 @@ ALLOWED = {
     "h6": {"class", "id"}, "ul": {"class"}, "ol": {"class"}, "li": {"class", "id"},
     "table": {"class"}, "tr": {"class"}, "td": {"class", "colspan"},
     "figure": {"class", "id", "style"}, "blockquote": {"class", "style"}, "section": {"class"}, "nav": {"class"},
-    "header": {"class"}, "img": {"class", "src", "alt", "loading", "style"},
+    "header": {"class"}, "img": {"class", "src", "alt", "loading", "decoding", "referrerpolicy", "style"},
 }
 STYLE_PREFIXES = ("color:", "background:", "border:", "width:", "height:", "text-align:")
 SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):")  # how a browser recognises "scheme:"

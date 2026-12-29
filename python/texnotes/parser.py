@@ -26,8 +26,8 @@ from .lexer import (
     STAR, SUB, SUP, TEXT, TILDE, VERB, VERBENV, WS, split_verb, split_verbatim_env, tokenize,
 )
 from .state import (
-    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, plain_text,
-    substitute_args, to_alpha, to_roman,
+    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, expansion, plain_text,
+    to_alpha, to_roman,
 )
 from .textdata import (
     ACCENTS, CONTROL_SYMBOLS, TEXT_SYMBOLS, apply_accent, css_length, resolve_color,
@@ -43,6 +43,7 @@ S_CELL = 16    # & and \\ end the run (table cell)
 
 MAX_DEPTH = 40
 MAX_EXPANSIONS = 100000      # macro expansions in one note
+MAX_EXPANDED_CHARS = 2000000 # ...and the text they may produce together
 MAX_EXPANSION_DEPTH = 200    # expansions inside expansions: deeper is a recursive definition
 #: Sectioning commands up to this level end an unclosed "strict" environment.
 SECTION_BREAK_LEVEL = 3
@@ -436,9 +437,12 @@ class Parser:
         self.list_levels = {"ul": 0, "ol": 0, "dl": 0}
         self.depth = 0
         self.expansions = 0
+        self.expanded = 0                      # characters the expansions have produced
         self.regions: list[int] = []           # open expansions, as "tokens left after it"
         self.runaway_pos = -1
         self.noindent = False
+        self.math_broken = False
+        self.reported_braces: set[int] = set()
         self.qedhere = False
         self.expansion_warned = False
         self.mismatched_end = False
@@ -657,10 +661,16 @@ class Parser:
 
     # ── macro expansion ───────────────────────────────────────────────────
 
-    def splice(self, start: int, end: int, text: str, pos: int) -> bool:
-        """Replace tokens [start, end) by the tokens of ``text``."""
+    def splice(self, start: int, end: int, text: str | None, pos: int) -> bool:
+        """Replace tokens [start, end) by the tokens of ``text``.
+
+        ``text`` is None for an expansion that would produce more than one may
+        (``state.expansion``): it is reported and left out, like one that goes
+        over any other limit.
+        """
         toks = self.toks
         self.expansions += 1
+        self.expanded += len(text) if text is not None else 0
         # An expansion is nested in another while the parser is still inside
         # the text that one produced. The end of that text is remembered as the
         # number of tokens after it, which later splices cannot change.
@@ -668,7 +678,12 @@ class Parser:
         remaining = len(toks) - start
         while regions and remaining <= regions[-1]:
             regions.pop()
-        if self.expansions > MAX_EXPANSIONS:
+        if text is None:
+            if pos != self.runaway_pos:
+                self.runaway_pos = pos
+                self.st.diag("error", "expansion-limit",
+                             "this expands to more text than a note can hold (is a definition recursive?)", pos, pos + 1)
+        elif self.expansions > MAX_EXPANSIONS or self.expanded > MAX_EXPANDED_CHARS:
             if not self.expansion_warned:
                 self.expansion_warned = True
                 self.st.diag("error", "expansion-limit", "this note expands too many macros", pos, pos + 1)
@@ -705,12 +720,12 @@ class Parser:
         else:
             args = []
             self.skip_ws()  # TeX drops the spaces after a control word
-        self.splice(start, self.i, substitute_args(macro.body, args), pos)
+        self.splice(start, self.i, expansion(macro.body, args), pos)
 
     def expand_user_env(self, name: str, spec: UserEnv, begin: int, pos: int) -> None:
         args = self.read_macro_args(spec.nargs, spec.default)
-        if self.splice(begin, self.i, substitute_args(spec.begin, args), pos):
-            self.user_env_stack.append((name, substitute_args(spec.end, args)))
+        if self.splice(begin, self.i, expansion(spec.begin, args), pos):
+            self.user_env_stack.append((name, expansion(spec.end, args)))
 
     def splice_user_env_end(self, after: int) -> None:
         _name, end_code = self.user_env_stack.pop()
@@ -776,8 +791,12 @@ class Parser:
 
             if node is not None:
                 node.end = toks[self.i][2]
-                if node.kind == "para" and blocks and not had_par and blocks[-1].kind == "dmath":
-                    node.a["cont"] = True
+                if node.kind == "para" and blocks:
+                    previous = blocks[-1].kind
+                    if previous == "dmath" and not had_par:
+                        node.a["cont"] = True  # the sentence goes on after its formula
+                    elif previous == "heading":
+                        node.a["noindent"] = True  # as LaTeX does after a heading
                 blocks.append(node)
             elif self.i == before and self.expansions == expansions:
                 self.i += 1  # nothing was consumed: never loop on the same token
@@ -827,6 +846,7 @@ class Parser:
     def parse_paragraph(self, stop: int) -> Node | None:
         start = self.toks[self.i][2]
         self.noindent = False
+        self.math_broken = False
         nodes = self.parse_inline((stop & (S_RBRACE | S_ITEM | S_CELL)) | S_PAR | S_BLOCK)
         lo, hi = 0, len(nodes)
         while lo < hi and nodes[lo] == " ":
@@ -904,6 +924,7 @@ class Parser:
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '$' is never closed", pos, pos + 1,
                              hint="Close the formula with another $, or write \\$ for a dollar sign.")
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="$"))
                 self.i += 1
                 return True
@@ -927,7 +948,8 @@ class Parser:
             return self.inline_csym(out, stop, text, pos)
         if kind == LBRACE:
             if self.find_group_end(self.i) < 0:
-                self.st.diag("error", "unclosed-group", "'{' is never closed", pos, pos + 1)
+                if not self.math_broken:  # else it is the unclosed formula's brace
+                    self.st.diag("error", "unclosed-group", "'{' is never closed", pos, pos + 1)
                 self.i += 1
                 return True
             self.i += 1
@@ -1000,6 +1022,7 @@ class Parser:
             end = self.scan_math(self.i + 1, CSYM, "\\)")
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '\\(' is never closed with '\\)'", pos, pos + 2)
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="\\("))
                 self.i += 1
                 return True
@@ -1011,6 +1034,7 @@ class Parser:
             end = self.scan_math(self.i + 1, CSYM, "\\]")
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '\\[' is never closed with '\\]'", pos, pos + 2)
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="\\["))
                 self.i += 1
                 return True
@@ -1121,7 +1145,10 @@ class Parser:
                 self.skip_ws()
             return True
         self.i += 1
-        st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1)
+        # After a formula that was never closed, its commands are read as text:
+        # the unclosed delimiter is the problem to report, not each of them.
+        if not self.math_broken:
+            st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1)
         out.append(Node("unknown", None, pos, text="\\" + name))
         return True
 
@@ -1134,6 +1161,7 @@ class Parser:
         unclosed delimiter never swallows more than its own paragraph.
         """
         toks = self.toks
+        start = i
         depth = 0
         while True:
             kind, text, pos = toks[i]
@@ -1145,20 +1173,62 @@ class Parser:
                 depth -= 1
                 if depth < 0:
                     return -1
-            elif kind == PAR or kind == EOF or kind == ENDOPT:
-                return -1
+            elif kind == PAR or kind == EOF or kind == ENDOPT or self.ends_open_env(kind, text, i):
+                return self.scan_math_unbalanced(start, close_kind, close_text) if depth else -1
             elif kind == DMATH and close_kind == MATH and depth == 0:
-                # "$a$$b$": the "$$" is this formula's end plus the next one's start
-                second = pos + 1 if toks[i + 1][2] > pos else pos
-                toks[i:i + 1] = [(MATH, "$", pos), (MATH, "$", second)]
+                self.split_double_dollar(i)
                 return i
-            elif kind == CMD and text == "\\end" and self.env_stack:
-                raw, _after = self.peek_group_raw(i + 1)
-                name = (raw or "").strip()
-                for entry in self.env_stack:
-                    if entry[0] == name:
-                        return -1
             i += 1
+
+    def scan_math_unbalanced(self, i: int, close_kind: int, close_text: str | None) -> int:
+        """Close a formula that has a ``{`` left open, at its first closing delimiter.
+
+        Losing a brace while editing then costs that one formula instead of
+        every formula after it in the paragraph. The brace is reported here;
+        how the formula reads without it is the math renderer's business.
+        """
+        toks = self.toks
+        opened: list[int] = []
+        while True:
+            kind, text, pos = toks[i]
+            if kind == close_kind and (close_text is None or text == close_text):
+                break
+            if kind == DMATH and close_kind == MATH:
+                self.split_double_dollar(i)
+                break
+            if kind == LBRACE:
+                opened.append(pos)
+            elif kind == RBRACE:
+                if not opened:
+                    return -1
+                opened.pop()
+            elif kind == PAR or kind == EOF or kind == ENDOPT or self.ends_open_env(kind, text, i):
+                return -1
+            i += 1
+        if opened and opened[0] not in self.reported_braces:
+            # the same formula can be scanned more than once
+            self.reported_braces.add(opened[0])
+            self.st.diag("error", "math-brace", "this '{' is never closed in its formula", opened[0], opened[0] + 1,
+                         hint="Add the missing }.")
+        return i
+
+    def split_double_dollar(self, i: int) -> None:
+        """``$a$$b$``: the ``$$`` is one formula's end and the next one's start."""
+        toks = self.toks
+        pos = toks[i][2]
+        second = pos + 1 if toks[i + 1][2] > pos else pos
+        toks[i:i + 1] = [(MATH, "$", pos), (MATH, "$", second)]
+
+    def ends_open_env(self, kind: int, text: str, i: int) -> bool:
+        """Whether the token at ``i`` is the ``\\end`` of an environment being read."""
+        if kind != CMD or text != "\\end" or not self.env_stack:
+            return False
+        raw, _after = self.peek_group_raw(i + 1)
+        name = (raw or "").strip()
+        for entry in self.env_stack:
+            if entry[0] == name:
+                return True
+        return False
 
     def collect_math(self, tokens: list) -> tuple[list, list, tuple | None, bool]:
         """Read a formula's tokens: (parts, labels, tag, nonumber).
@@ -1184,7 +1254,12 @@ class Parser:
                     budget -= 1
                     macro = optional_macros[text[1:]]
                     args, after = read_args_from(tokens, j + 1, macro.nargs, macro.default)
-                    tokens[j:after] = tokenize(substitute_args(macro.body, args), pos)[:-1]
+                    expanded = expansion(macro.body, args)
+                    if expanded is None or self.expanded > MAX_EXPANDED_CHARS:
+                        budget = 0      # left as it stands: the math renderer has limits of its own
+                        continue
+                    self.expanded += len(expanded)
+                    tokens[j:after] = tokenize(expanded, pos)[:-1]
                     n = len(tokens)
                     continue
                 if text == "\\label":

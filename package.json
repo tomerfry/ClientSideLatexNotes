@@ -10,7 +10,12 @@
     "test": "npm run check && npm run test:py && npm run test:js",
     "test:py": "python -m unittest discover -s tests/python -v",
     "test:js": "node --test \"tests/js/**/*.test.js\"",
-    "build:site": "node tools/build-site.mjs"
+    "test:wasm": "node tests/e2e/engine-in-pyodide.mjs",
+    "test:e2e": "node tests/e2e/browser.mjs",
+    "test:all": "npm test && npm run test:wasm && npm run test:e2e",
+    "setup:e2e": "npm ci --prefix tests/e2e --ignore-scripts",
+    "build:site": "node tools/build-site.mjs",
+    "vendor": "node tools/vendor.mjs"
   },
   "engines": {
     "node": ">=22"

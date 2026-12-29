@@ -1,8 +1,10 @@
 /* Lemma entry point. */
 
-import { mountShell } from './ui/shell.js';
-import { describeBuild, loadBuildInfo } from './version.js';
+import { startApp } from './app.js';
 
-const shell = mountShell(document.getElementById('app'));
-
-loadBuildInfo().then((info) => shell.setVersion(describeBuild(info)));
+startApp(document.getElementById('app')).catch((error) => {
+  console.error(error);
+  const root = document.getElementById('app');
+  root.textContent = `Lemma could not start: ${error.message}`;
+  root.classList.add('app-failed');
+});

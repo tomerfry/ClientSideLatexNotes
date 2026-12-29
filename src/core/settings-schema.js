@@ -1,0 +1,213 @@
+/* Every setting Lemma has: the single source for defaults, validation and the
+ * settings dialog, which is generated from this list.
+ *
+ * { key, type, default, label, description, category, section, ... }
+ *   type 'boolean' | 'number' (min, max, step, unit, integer) | 'select' (options)
+ *        | 'string' | 'text' (multi-line; `language` for the editor) | 'color'
+ */
+
+import { DEFAULT_PYODIDE_URL } from '../engine/client.js';
+
+const choice = (value, label) => ({ value, label });
+
+export const SCHEMA = [
+  /* ── Editor ─────────────────────────────────────────────── */
+  {
+    key: 'editor.fontSize', type: 'number', default: 14, min: 9, max: 32, step: 1, unit: 'px',
+    label: 'Font size', description: 'Size of the LaTeX source text.', category: 'Editor', section: 'Text',
+  },
+  {
+    key: 'editor.lineHeight', type: 'number', default: 1.6, min: 1.1, max: 2.4, step: 0.05,
+    label: 'Line height', description: 'Space between lines, as a multiple of the font size.', category: 'Editor', section: 'Text',
+  },
+  {
+    key: 'editor.fontFamily', type: 'string', default: '',
+    label: 'Font family', description: 'A CSS font list for the source text. Empty uses the theme\u2019s monospace font.',
+    placeholder: '"Fira Code", monospace', category: 'Editor', section: 'Text',
+  },
+  {
+    key: 'editor.wordWrap', type: 'boolean', default: true,
+    label: 'Wrap long lines', description: 'Break lines at the edge of the editor instead of scrolling sideways.', category: 'Editor', section: 'Text',
+  },
+  {
+    key: 'editor.tabSize', type: 'number', default: 2, min: 1, max: 8, step: 1, integer: true,
+    label: 'Indent width', description: 'Spaces inserted by Tab and used to indent environments.', category: 'Editor', section: 'Text',
+  },
+  {
+    key: 'editor.lineNumbers', type: 'boolean', default: true,
+    label: 'Line numbers', description: 'Show line numbers in the gutter.', category: 'Editor', section: 'Gutter',
+  },
+  {
+    key: 'editor.lintGutter', type: 'boolean', default: true,
+    label: 'Problem markers', description: 'Mark lines that have an error or a warning in the gutter.', category: 'Editor', section: 'Gutter',
+  },
+  {
+    key: 'editor.foldGutter', type: 'boolean', default: false,
+    label: 'Fold markers', description: 'Show arrows to collapse environments and sections.', category: 'Editor', section: 'Gutter',
+  },
+  {
+    key: 'editor.highlightActiveLine', type: 'boolean', default: true,
+    label: 'Highlight current line', description: 'Tint the line the cursor is on.', category: 'Editor', section: 'Display',
+  },
+  {
+    key: 'editor.bracketMatching', type: 'boolean', default: true,
+    label: 'Highlight matching brackets', description: 'Mark the bracket that pairs with the one next to the cursor.', category: 'Editor', section: 'Display',
+  },
+  {
+    key: 'editor.selectionMatches', type: 'boolean', default: true,
+    label: 'Highlight other occurrences', description: 'Mark other occurrences of the selected text.', category: 'Editor', section: 'Display',
+  },
+  {
+    key: 'editor.scrollPastEnd', type: 'boolean', default: true,
+    label: 'Scroll past the end', description: 'Allow the last line to scroll up to the top of the editor.', category: 'Editor', section: 'Display',
+  },
+  {
+    key: 'editor.closeBrackets', type: 'boolean', default: true,
+    label: 'Close brackets and dollars', description: 'Typing {, [, ( or $ also inserts its partner.', category: 'Editor', section: 'Typing',
+  },
+  {
+    key: 'editor.indentEnvironments', type: 'boolean', default: true,
+    label: 'Indent environments', description: 'Indent the lines between \\begin and \\end when you press Enter. When off, a new line starts where the last one did.', category: 'Editor', section: 'Typing',
+  },
+  {
+    key: 'editor.spellcheck', type: 'boolean', default: false,
+    label: 'Browser spell check', description: 'Let the browser underline misspelled words (it does not know LaTeX commands).', category: 'Editor', section: 'Typing',
+  },
+  {
+    key: 'editor.keymap', type: 'select', default: 'default',
+    options: [choice('default', 'Standard'), choice('vim', 'Vim'), choice('emacs', 'Emacs')],
+    label: 'Key bindings', description: 'Editing keys. Vim and Emacs emulation are loaded when first chosen.', category: 'Editor', section: 'Typing',
+  },
+
+  /* ── Preview ────────────────────────────────────────────── */
+  {
+    key: 'preview.delay', type: 'number', default: 120, min: 0, max: 3000, step: 10, unit: 'ms', integer: true,
+    label: 'Update delay', description: 'How long to wait after a keystroke before the note is compiled again.', category: 'Preview', section: 'Live compile',
+  },
+  {
+    key: 'preview.live', type: 'boolean', default: true,
+    label: 'Compile while typing', description: 'When off, the preview only updates when you press the compile key.', category: 'Preview', section: 'Live compile',
+  },
+  {
+    key: 'preview.fontSize', type: 'number', default: 17, min: 10, max: 34, step: 0.5, unit: 'px',
+    label: 'Font size', description: 'Size of the typeset note.', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.lineHeight', type: 'number', default: 1.6, min: 1.1, max: 2.4, step: 0.05,
+    label: 'Line height', description: 'Space between lines of the typeset note.', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.width', type: 'number', default: 46, min: 24, max: 120, step: 1, unit: 'rem',
+    label: 'Page width', description: 'Maximum width of the text column.', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.justify', type: 'boolean', default: false,
+    label: 'Justify paragraphs', description: 'Align text to both margins, with hyphenation, as LaTeX does.', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.indent', type: 'boolean', default: false,
+    label: 'Indent paragraphs', description: 'Indent the first line of a paragraph instead of leaving a gap between paragraphs.', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.fontFamily', type: 'string', default: '',
+    label: 'Font family', description: 'A CSS font list for the note. Empty uses Computer Modern, the font of the formulas.',
+    placeholder: 'Georgia, serif', category: 'Preview', section: 'Page',
+  },
+  {
+    key: 'preview.followCursor', type: 'boolean', default: true,
+    label: 'Follow the cursor', description: 'Scroll the preview to the part of the note being edited.', category: 'Preview', section: 'Navigation',
+  },
+  {
+    key: 'preview.markActiveBlock', type: 'boolean', default: true,
+    label: 'Mark the block being edited', description: 'Show a bar beside the paragraph or formula the cursor is in.', category: 'Preview', section: 'Navigation',
+  },
+  {
+    key: 'preview.jump', type: 'select', default: 'double',
+    options: [choice('double', 'Double click'), choice('single', 'Single click'), choice('off', 'Off')],
+    label: 'Jump to source', description: 'Clicking in the preview moves the cursor to that place in the source. Ctrl+click always does.', category: 'Preview', section: 'Navigation',
+  },
+  {
+    key: 'preview.mathOutput', type: 'select', default: 'htmlAndMathml',
+    options: [choice('htmlAndMathml', 'HTML with MathML for screen readers'), choice('html', 'HTML only (faster)')],
+    label: 'Formula output', description: 'What the math renderer produces for each formula.', category: 'Preview', section: 'Formulas',
+  },
+  {
+    key: 'preview.equationNumbers', type: 'select', default: 'right',
+    options: [choice('right', 'Right'), choice('left', 'Left')],
+    label: 'Equation numbers', description: 'The side on which equation numbers are placed.', category: 'Preview', section: 'Formulas',
+  },
+  {
+    key: 'preview.remoteImages', type: 'boolean', default: true,
+    label: 'Load web images', description: 'Fetch images that \\includegraphics points to on the web.', category: 'Preview', section: 'Formulas',
+  },
+
+  /* ── Document ───────────────────────────────────────────── */
+  {
+    key: 'document.numberSections', type: 'boolean', default: true,
+    label: 'Number sections', description: 'Print section numbers.', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.secNumDepth', type: 'select', default: 3,
+    options: [choice(1, 'Sections'), choice(2, 'Subsections'), choice(3, 'Subsubsections'), choice(5, 'Everything')],
+    label: 'Number down to', description: 'The deepest heading level that gets a number.', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.numberEquations', type: 'boolean', default: true,
+    label: 'Number equations', description: 'Number equation, align and similar environments (their starred forms never are).', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.equationsWithin', type: 'select', default: 'none',
+    options: [choice('none', 'Through the whole note: (1), (2), \u2026'), choice('section', 'Per section: (2.1), (2.2), \u2026')],
+    label: 'Equation numbers', description: 'Whether equation numbers restart in every section.', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.theoremsWithin', type: 'select', default: 'none',
+    options: [choice('none', 'Through the whole note'), choice('section', 'Per section')],
+    label: 'Theorem numbers', description: 'Whether theorem numbers restart in every section.', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.sharedTheoremCounter', type: 'boolean', default: false,
+    label: 'One counter for all theorems', description: 'Theorem 1, Lemma 2, Definition 3 instead of Theorem 1, Lemma 1, Definition 1.', category: 'Document', section: 'Numbering',
+  },
+  {
+    key: 'document.smartQuotes', type: 'boolean', default: true,
+    label: 'TeX ligatures', description: 'Turn `` \'\' into curly quotes and -- --- into dashes.', category: 'Document', section: 'Typography',
+  },
+  {
+    key: 'document.qedSymbol', type: 'string', default: '\u25a1',
+    label: 'End-of-proof symbol', description: 'Printed at the end of every proof.', category: 'Document', section: 'Typography',
+  },
+  {
+    key: 'document.preamble', type: 'text', default: '', language: 'latex',
+    label: 'Shared preamble', description: 'LaTeX definitions (\\newcommand, \\newtheorem, \u2026) available in every note.',
+    placeholder: '\\newcommand{\\R}{\\mathbb{R}}', category: 'Document', section: 'Preamble',
+  },
+
+  /* ── Layout ─────────────────────────────────────────────── */
+  {
+    key: 'layout.mode', type: 'select', default: 'split',
+    options: [choice('split', 'Editor and preview'), choice('editor', 'Editor only'), choice('preview', 'Preview only')],
+    label: 'Panes', description: 'Which panes are shown.', category: 'Layout', section: 'Workspace',
+  },
+  {
+    key: 'layout.split', type: 'number', default: 50, min: 15, max: 85, step: 1, unit: '%',
+    label: 'Editor width', description: 'Share of the workspace given to the editor when both panes are shown.', category: 'Layout', section: 'Workspace',
+  },
+  {
+    key: 'layout.previewSide', type: 'select', default: 'right',
+    options: [choice('right', 'Right of the editor'), choice('left', 'Left of the editor'), choice('below', 'Below the editor')],
+    label: 'Preview position', description: 'Where the preview sits relative to the editor.', category: 'Layout', section: 'Workspace',
+  },
+
+  /* ── Engine ─────────────────────────────────────────────── */
+  {
+    key: 'engine.pyodideUrl', type: 'string', default: DEFAULT_PYODIDE_URL,
+    label: 'Python runtime URL', description: 'Where Pyodide is downloaded from. Change it to use a mirror or a copy you host; takes effect when the engine restarts.',
+    category: 'Engine', section: 'Runtime',
+  },
+  {
+    key: 'engine.timeout', type: 'number', default: 30, min: 0, max: 600, step: 5, unit: 's', integer: true,
+    label: 'Give up after', description: 'How long the engine may work on one request before it is stopped, so that a note it cannot finish does not keep it busy for ever. 0 waits for as long as it takes.',
+    category: 'Engine', section: 'Runtime',
+  },
+];

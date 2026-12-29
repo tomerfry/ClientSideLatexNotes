@@ -4,7 +4,9 @@ The output is a list of independent top-level blocks rather than one string,
 so the preview can keep the DOM of every block that did not change. Formulas
 are emitted as ``<span class="tex">source</span>`` placeholders for the math
 renderer; a position inside a block is expressed relative to the block
-(``data-o``), so text typed above a block does not alter its HTML.
+(``data-o``), so text typed above a block does not alter its HTML. A heading
+quoted in the table of contents carries no position at all: it is a copy, and
+the heading itself is where its formulas are found and their problems reported.
 """
 
 from __future__ import annotations
@@ -73,6 +75,7 @@ class Renderer:
         self.words = 0
         self.formulas = 0
         self.counting = True
+        self.quoting = False   # rendering a copy (a heading for the contents): it has no place of its own
         self.heading_html: dict[str, str] = {}
         self.in_title = False
 
@@ -106,10 +109,15 @@ class Renderer:
             return pos - self.base
         return lines.to_editor(pos) - lines.to_editor(self.base)
 
+    def origin(self, pos: int) -> str:
+        """The ``data-o`` attribute of something found at ``pos``; a copy has none."""
+        return "" if self.quoting else f' data-o="{self.rel(pos)}"'
+
     def collect_headings(self, nodes: list) -> None:
         """Render every heading title up front: the table of contents needs them all."""
         counting = self.counting
         self.counting = False
+        self.quoting = True
         stack = list(nodes)
         while stack:
             node = stack.pop()
@@ -120,6 +128,7 @@ class Renderer:
             elif node.kind in ("env", "theorem", "proof", "list", "item", "float"):
                 stack.extend(node.children)
         self.counting = counting
+        self.quoting = False
 
     # ── inline ────────────────────────────────────────────────────────────
 
@@ -162,15 +171,15 @@ class Renderer:
             return ""
         if self.counting:
             self.formulas += 1
-        return f'<span class="tex" data-o="{self.rel(node.start)}">{escape(tex, quote=False)}</span>'
+        return f'<span class="tex"{self.origin(node.start)}>{escape(tex, quote=False)}</span>'
 
     def r_dmath(self, node: Node) -> str:
         tex = self.math_tex(node.a["parts"]).strip()
         if self.counting:
             self.formulas += 1
         ident = f' id="{_attr(node.a["id"])}"' if node.a.get("id") else ""
-        return (f'<div class="tex tex-display"{ident} data-env="{node.a["env"]}" '
-                f'data-o="{self.rel(node.start)}">{escape(tex, quote=False)}</div>')
+        return (f'<div class="tex tex-display"{ident} data-env="{node.a["env"]}"'
+                f'{self.origin(node.start)}>{escape(tex, quote=False)}</div>')
 
     def r_style(self, node: Node) -> str:
         inner = self.inline(node.children)
@@ -274,7 +283,8 @@ class Renderer:
         if src is None:
             return f'<span class="graphic-missing" title="local images cannot be loaded">image: {escape(path, quote=False)}</span>'
         style = f' style="width:{_attr(node.a["width"])}"' if node.a["width"] else ""
-        return f'<img class="graphic" src="{_attr(src)}" alt="{_attr(path)}" loading="lazy"{style}>'
+        return (f'<img class="graphic" src="{_attr(src)}" alt="{_attr(path)}" loading="lazy" decoding="async"'
+                f' referrerpolicy="no-referrer"{style}>')
 
     def r_logo(self, node: Node) -> str:
         return LOGOS[node.a["text"]]
@@ -283,10 +293,10 @@ class Renderer:
         return f"<code>{escape(node.a['text'], quote=False)}</code>"
 
     def r_error(self, node: Node) -> str:
-        return f'<span class="tex-error" data-o="{self.rel(node.start)}">{escape(node.a["text"], quote=False)}</span>'
+        return f'<span class="tex-error"{self.origin(node.start)}>{escape(node.a["text"], quote=False)}</span>'
 
     def r_unknown(self, node: Node) -> str:
-        return (f'<span class="tex-unknown" title="unknown command" data-o="{self.rel(node.start)}">'
+        return (f'<span class="tex-unknown" title="unknown command"{self.origin(node.start)}>'
                 f'{escape(node.a["text"], quote=False)}</span>')
 
     def r_qed(self, node: Node) -> str:

@@ -1,0 +1,466 @@
+/* The live preview: the engine's HTML blocks, typeset and kept in sync with
+ * the editor.
+ *
+ * The note is rendered inside a shadow root. Its stylesheet and ids are then
+ * private to it: `\label{app}` cannot collide with the application's own
+ * markup, and no application rule restyles a `.list` or a `.caption` in a note.
+ *
+ * On every compilation only the blocks that changed are rebuilt (plan.js),
+ * and formulas are typeset in short slices so that a long note never blocks
+ * typing: the blocks nearest to the cursor go first.
+ */
+
+import { h } from '../core/dom.js';
+import { MathRenderer } from './math.js';
+import { blockIndexAt, formulaRange, locateWord, planUpdate, wordAt } from './plan.js';
+
+const FIRST_SLICE_MS = 36;   // typesetting done at once when a result arrives
+const SLICE_MS = 10;         // ...and per pass afterwards
+const DRAG_TOLERANCE = 4;    // px the pointer may move and still count as a click
+
+const STYLESHEETS = [
+  new URL('../../vendor/katex/katex.css', import.meta.url),
+  new URL('../../styles/document.css', import.meta.url),
+];
+
+const STYLE_VARIABLES = {
+  'preview.fontSize': ['--doc-font-size', (value) => `${value}px`],
+  'preview.lineHeight': ['--doc-line-height', (value) => String(value)],
+  'preview.width': ['--doc-width', (value) => `${value}rem`],
+  'preview.fontFamily': ['--doc-font', (value) => value.trim()],
+};
+const STYLE_CLASSES = { 'preview.justify': 'justify', 'preview.indent': 'indent' };
+
+function stylesheet(url) {
+  const link = h('link', { rel: 'stylesheet', href: url.href });
+  const loaded = new Promise((resolve) => {
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', resolve, { once: true });
+  });
+  return { link, loaded };
+}
+
+/** The text position under a point, inside a shadow root where the browser can tell. */
+function caretAt(root, x, y) {
+  if (document.caretPositionFromPoint) {
+    const position = document.caretPositionFromPoint(x, y, { shadowRoots: [root] });
+    if (position) return { node: position.offsetNode, offset: position.offset };
+  }
+  if (document.caretRangeFromPoint) {
+    const range = document.caretRangeFromPoint(x, y);
+    if (range) return { node: range.startContainer, offset: range.startOffset };
+  }
+  return null;
+}
+
+function textOffsetWithin(element, node, offset) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+    if (current === node) return total + offset;
+    total += current.data.length;
+  }
+  return total;
+}
+
+export class Preview {
+  #settings;
+  #onJump;
+  #onDiagnostics;
+  #math = new MathRenderer();
+
+  #scroller;
+  #root;
+  #page;
+  #doc;
+  #marker;
+  #empty;
+  #notice;
+
+  #entries = [];        // one per block: { key, element, block, formulas, typeset }
+  #blocks = [];         // the blocks of the result on screen (same order as #entries)
+  #byElement = new WeakMap();
+  #source = '';
+  #braces = [];         // where the engine found a '{' left open in a formula
+  #epoch = 0;           // bumped to rebuild every block (a setting changed how blocks look)
+  #queue = [];          // entries whose formulas are not typeset yet
+  #timer = 0;
+  #cursor = 0;
+  #active = null;
+  #resize;
+  #pointerDown = null;
+  #lastResult = null;
+  #stops = [];
+
+  /** Resolves when the note's stylesheets are in. */
+  ready;
+
+  constructor({ parent, settings, onJump = () => {}, onDiagnostics = () => {} }) {
+    this.#settings = settings;
+    this.#onJump = onJump;
+    this.#onDiagnostics = onDiagnostics;
+
+    const host = h('div', { class: 'preview-host' });
+    this.#root = host.attachShadow({ mode: 'open' });
+    const sheets = STYLESHEETS.map(stylesheet);
+    this.#marker = h('div', { class: 'marker', 'aria-hidden': 'true' });
+    this.#doc = h('article', { class: 'doc', 'aria-label': 'Rendered note' });
+    this.#empty = h('div', { class: 'empty', hidden: true }, h('b', 'An empty page'), 'Type some LaTeX in the editor and it appears here.');
+    this.#page = h('div', { class: 'page', style: { visibility: 'hidden' } }, this.#marker, this.#doc, this.#empty);
+    this.#root.append(...sheets.map((sheet) => sheet.link), this.#page);
+    this.ready = Promise.all(sheets.map((sheet) => sheet.loaded)).then(() => {
+      this.#page.style.visibility = '';
+      this.#placeMarker();
+    });
+
+    this.#notice = h('div', { class: 'preview-notice', hidden: true, role: 'status' });
+    // In the tab order: without a mouse, the keyboard is the only way to scroll it.
+    this.#scroller = h('div', { class: 'preview-scroll', tabIndex: 0, role: 'region', 'aria-label': 'Typeset note' }, host);
+    parent.replaceChildren(this.#scroller, this.#notice);
+
+    this.#doc.addEventListener('pointerdown', (event) => {
+      this.#pointerDown = { x: event.clientX, y: event.clientY };
+    });
+    this.#doc.addEventListener('click', (event) => this.#clicked(event));
+    this.#doc.addEventListener('dblclick', (event) => this.#clicked(event));
+
+    this.#resize = new ResizeObserver(() => this.#placeMarker());
+    this.#resize.observe(this.#doc);
+
+    this.#math.setOptions(this.#mathOptions());
+    this.#stops.push(settings.watch('preview.', (value, key) => this.#settingChanged(key), { immediate: false }));
+    for (const key of Object.keys(STYLE_VARIABLES)) this.#applyVariable(key);
+    for (const key of Object.keys(STYLE_CLASSES)) this.#doc.classList.toggle(STYLE_CLASSES[key], settings.get(key));
+  }
+
+  /* ── settings ─────────────────────────────────────────────── */
+
+  #mathOptions() {
+    return { output: this.#settings.get('preview.mathOutput'), leqno: this.#settings.get('preview.equationNumbers') === 'left' };
+  }
+
+  #applyVariable(key) {
+    const [name, format] = STYLE_VARIABLES[key];
+    const value = format(this.#settings.get(key));
+    if (value) this.#page.style.setProperty(name, value);
+    else this.#page.style.removeProperty(name);
+  }
+
+  #settingChanged(key) {
+    if (key in STYLE_VARIABLES) this.#applyVariable(key);
+    else if (key in STYLE_CLASSES) this.#doc.classList.toggle(STYLE_CLASSES[key], this.#settings.get(key));
+    else if (key === 'preview.mathOutput' || key === 'preview.equationNumbers') {
+      if (this.#math.setOptions(this.#mathOptions())) this.#rerender();
+    } else if (key === 'preview.remoteImages') {
+      this.#epoch += 1;
+      this.#rerender();
+    } else if (key === 'preview.markActiveBlock') {
+      this.#placeMarker();
+    }
+  }
+
+  #rerender() {
+    if (this.#lastResult) this.update(this.#lastResult, this.#source, this.#cursor);
+  }
+
+  /* ── rendering ────────────────────────────────────────────── */
+
+  /**
+   * Show a compilation result. `source` is the text it was compiled from and
+   * `cursor` the editor's cursor as a position in that text.
+   */
+  update(result, source, cursor = this.#cursor) {
+    this.#lastResult = result;
+    this.#source = source;
+    this.#math.setDefinitions(result.mathDefs);
+    const generation = this.#math.generation;
+    const keys = result.blocks.map((block) => {
+      const math = block.html.includes('class="tex') ? generation : '';
+      return `${this.#epoch}|${math}|${block.kind}|${block.html}`;
+    });
+
+    const old = this.#entries;
+    const reuse = planUpdate(old.map((entry) => entry.key), keys);
+    const kept = new Set();
+    const next = result.blocks.map((block, index) => {
+      if (reuse[index] < 0) return this.#build(block, keys[index]);
+      kept.add(reuse[index]);
+      const entry = old[reuse[index]];
+      entry.block = block;
+      return entry;
+    });
+    old.forEach((entry, index) => {
+      if (!kept.has(index)) entry.element.remove();
+    });
+    let slot = this.#doc.firstElementChild;
+    for (const entry of next) {
+      if (entry.element === slot) slot = slot.nextElementSibling;
+      else this.#doc.insertBefore(entry.element, slot);
+    }
+    this.#entries = next;
+    this.#blocks = result.blocks;
+    this.#braces = result.diagnostics.filter((d) => d.code === 'math-brace').map((d) => d.from);
+    this.#empty.hidden = next.length > 0;
+    if (this.#active && !this.#active.element.isConnected) {
+      this.#resize.unobserve(this.#active.element);
+      this.#active = null;
+    }
+
+    // Formulas are typeset nearest to the cursor first (the queue is taken from its end).
+    const centre = Math.max(0, blockIndexAt(this.#blocks, cursor));
+    this.#queue = next
+      .map((entry, index) => ({ entry, distance: Math.abs(index - centre) }))
+      .filter(({ entry }) => !entry.typeset)
+      .sort((a, b) => b.distance - a.distance)
+      .map(({ entry }) => entry);
+    clearTimeout(this.#timer);
+    this.#typeset(FIRST_SLICE_MS);
+    this.setCursor(cursor);
+  }
+
+  #build(block, key) {
+    const template = document.createElement('template');
+    template.innerHTML = block.html;
+    const { content } = template;
+    const element = content.childNodes.length === 1 && content.firstElementChild
+      ? content.firstElementChild
+      : h('div', { class: 'group' }, content);
+    const formulas = [];
+    const nodes = element.matches('.tex') ? [element] : element.querySelectorAll('.tex');
+    for (const node of nodes) {
+      formulas.push({
+        node, tex: node.textContent, display: node.classList.contains('tex-display'),
+        // No offset: a copy, such as a heading quoted in the table of contents.
+        offset: 'o' in node.dataset ? Number(node.dataset.o) || 0 : null, error: null, unknown: [],
+      });
+    }
+    if (!this.#settings.get('preview.remoteImages')) {
+      for (const image of element.querySelectorAll('img.graphic')) {
+        image.replaceWith(h('span', { class: 'graphic-blocked', title: image.getAttribute('src') }, 'image not loaded: web images are turned off'));
+      }
+    }
+    const entry = { key, element, block, formulas, typeset: formulas.length === 0 };
+    this.#byElement.set(element, entry);
+    return entry;
+  }
+
+  /* Typeset queued formulas for `budget` ms, then continue in a later task. */
+  #typeset(budget) {
+    const queue = this.#queue;
+    const deadline = performance.now() + budget;
+    while (queue.length > 0) {
+      const entry = queue.pop();
+      for (const formula of entry.formulas) this.#typesetFormula(formula);
+      entry.typeset = true;
+      if (performance.now() > deadline) break;
+    }
+    if (queue.length > 0) {
+      this.#timer = setTimeout(() => this.#typeset(SLICE_MS), 0);
+    } else {
+      this.#onDiagnostics(this.#diagnostics());
+    }
+  }
+
+  #typesetFormula(formula) {
+    const { node, tex, display } = formula;
+    const { html, error, unknown } = this.#math.render(tex, display);
+    formula.error = error;
+    formula.unknown = unknown;
+    node.classList.add('tex-done');
+    if (!error) {
+      node.innerHTML = html;
+      return;
+    }
+    node.classList.add('tex-failed');
+    node.title = error.message;
+    if (display) node.replaceChildren(tex, h('span', { class: 'tex-failed-message' }, error.message));
+  }
+
+  /* Problems KaTeX found, as editor diagnostics positioned in the compiled source. */
+  #diagnostics() {
+    const list = [];
+    for (const { definition, message } of this.#math.definitionErrors) {
+      const name = /^\\def(\\[a-zA-Z@]+)/.exec(definition)?.[1] || 'a macro';
+      list.push({ severity: 'warning', code: 'math-macro', message: `${name} cannot be used in formulas: ${message}`, from: 0, to: 0 });
+    }
+    for (const entry of this.#entries) {
+      for (const formula of entry.formulas) {
+        if (formula.offset === null) continue;   // the original reports what is wrong with it
+        if (!formula.error && formula.unknown.length === 0) continue;
+        const range = formulaRange(this.#source, entry.block.from + formula.offset, formula.tex);
+        const locate = (position, length) => {
+          if (range.content < 0 || position < 0) return { from: range.from, to: range.to };
+          const from = Math.min(range.content + position, range.to - 1);
+          return { from, to: Math.min(range.to, from + Math.max(1, length)) };
+        };
+        for (const { name, position, length } of formula.unknown) {
+          list.push({
+            severity: 'warning', code: 'math-undefined', message: `undefined command ${name}`,
+            hint: 'Check the spelling, or define it with \\newcommand.', ...locate(position, length),
+          });
+        }
+        // A brace left open is already reported by the engine, at the brace.
+        if (formula.error && !this.#braces.some((at) => at >= range.from && at < range.to)) {
+          list.push({ severity: 'error', code: 'math-syntax', message: formula.error.message, ...locate(formula.error.position, formula.error.length) });
+        }
+      }
+    }
+    return list;
+  }
+
+  /* ── cursor and scrolling ─────────────────────────────────── */
+
+  /** Tell the preview where the cursor is (a position in the compiled source). */
+  setCursor(pos, { follow = this.#settings.get('preview.followCursor') } = {}) {
+    this.#cursor = pos;
+    const index = blockIndexAt(this.#blocks, pos);
+    const entry = index < 0 ? null : this.#entries[index];
+    if (entry !== this.#active) {
+      this.#active?.element.classList.remove('editing');
+      if (this.#active) this.#resize.unobserve(this.#active.element);
+      this.#active = entry;
+      if (entry) {
+        entry.element.classList.add('editing');
+        this.#resize.observe(entry.element);
+      }
+    }
+    this.#placeMarker();
+    if (follow && entry) this.#follow(entry, pos);
+  }
+
+  #placeMarker() {
+    const entry = this.#active;
+    const on = Boolean(entry) && this.#settings.get('preview.markActiveBlock') && entry.element.isConnected;
+    this.#marker.classList.toggle('on', on);
+    if (!on) return;
+    const page = this.#page.getBoundingClientRect();
+    const rect = entry.element.getBoundingClientRect();
+    this.#marker.style.transform = `translateY(${rect.top - page.top}px)`;
+    this.#marker.style.height = `${rect.height}px`;
+  }
+
+  #follow(entry, pos) {
+    const view = this.#scroller.getBoundingClientRect();
+    const rect = entry.element.getBoundingClientRect();
+    if (view.height === 0) return;
+    const span = Math.max(1, entry.block.to - entry.block.from);
+    const ratio = Math.max(0, Math.min(1, (pos - entry.block.from) / span));
+    const y = rect.top - view.top + rect.height * ratio;
+    const margin = Math.min(110, view.height * 0.2);
+    const wholeVisible = rect.top >= view.top + 8 && rect.bottom <= view.bottom - 8;
+    if (wholeVisible || (y >= margin && y <= view.height - margin)) return;
+    this.#scrollBy(y - view.height * 0.35);
+  }
+
+  #scrollBy(distance) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const far = Math.abs(distance) > this.#scroller.clientHeight * 2;
+    this.#scroller.scrollTo({ top: this.#scroller.scrollTop + distance, behavior: reduced || far ? 'auto' : 'smooth' });
+  }
+
+  /** Scroll to a labelled element of the note and flash it. */
+  scrollToId(id) {
+    const target = this.#root.getElementById(id);
+    if (!target) return false;
+    const view = this.#scroller.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    this.#scrollBy(rect.top - view.top - Math.min(view.height * 0.3, 160));
+    target.classList.remove('flash');
+    void target.offsetWidth;          // restart the animation
+    target.classList.add('flash');
+    return true;
+  }
+
+  /** Scroll to the block that holds a source position. */
+  scrollToPos(pos) {
+    const index = blockIndexAt(this.#blocks, pos);
+    if (index >= 0) this.#follow(this.#entries[index], pos);
+  }
+
+  /* ── clicks: links inside the note, and jumping to the source ─ */
+
+  #clicked(event) {
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!target) return;
+    const link = target.closest('a[href]');
+    if (link) {
+      const href = link.getAttribute('href');
+      if (href.startsWith('#')) {
+        event.preventDefault();
+        if (event.type === 'click') this.scrollToId(href.slice(1));
+      }
+      return;
+    }
+    const down = this.#pointerDown;
+    const dragged = down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > DRAG_TOLERANCE;
+    const mode = this.#settings.get('preview.jump');
+    const modifier = event.ctrlKey || event.metaKey;
+    const wanted = event.type === 'dblclick'
+      ? mode === 'double' && !modifier
+      : !dragged && (modifier || mode === 'single');
+    if (!wanted) return;
+    const pos = this.#sourcePosition(target, event);
+    if (pos !== null) this.#onJump(pos);
+  }
+
+  #sourcePosition(target, event) {
+    let element = target;
+    while (element && element.parentNode !== this.#doc) element = element.parentElement;
+    const entry = element && this.#byElement.get(element);
+    if (!entry) return null;
+    const { from, to } = entry.block;
+    const marked = target.closest('[data-o]');
+    if (marked && element.contains(marked)) return from + Number(marked.dataset.o);
+    const caret = caretAt(this.#root, event.clientX, event.clientY);
+    if (caret && caret.node.nodeType === Node.TEXT_NODE && element.contains(caret.node)) {
+      const word = wordAt(caret.node.data, caret.offset);
+      const ratio = textOffsetWithin(element, caret.node, caret.offset) / Math.max(1, element.textContent.length);
+      const found = locateWord(this.#source, from, to, word, ratio);
+      if (found >= 0) return found;
+      if (to > from) return Math.round(from + ratio * (to - from));
+    }
+    return from;
+  }
+
+  /* ── notices over the preview (engine starting, engine failed) ─ */
+
+  /** Show a message over the preview; pass null to remove it. */
+  setNotice(notice) {
+    if (!notice) {
+      this.#notice.hidden = true;
+      this.#notice.replaceChildren();
+      return;
+    }
+    const { title, text, busy = false, tone = 'info', action = null } = notice;
+    this.#notice.dataset.tone = tone;
+    const parts = [
+      busy && h('div', { class: 'notice-spinner', 'aria-hidden': 'true' }, h('span', '\u222b'), h('span', '\u2211'), h('span', '\u220f')),
+      h('div', { class: 'notice-title' }, title),
+      text && h('div', { class: 'notice-text' }, text),
+      action && h('button', { class: 'btn primary', type: 'button', onClick: action.run }, action.label),
+    ];
+    this.#notice.replaceChildren(...parts.filter(Boolean));
+    this.#notice.hidden = false;
+  }
+
+  /* ── for the application and the tests ───────────────────── */
+
+  get root() {
+    return this.#root;
+  }
+
+  get scroller() {
+    return this.#scroller;
+  }
+
+  /** True while formulas are still being typeset in the background. */
+  get busy() {
+    return this.#queue.length > 0;
+  }
+
+  destroy() {
+    clearTimeout(this.#timer);
+    this.#resize.disconnect();
+    this.#stops.forEach((stop) => stop());
+  }
+}

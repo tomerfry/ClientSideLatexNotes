@@ -3,3 +3,7 @@
 *.woff2 binary
 *.png binary
 *.ico binary
+
+# Reproduced by `npm run vendor` / npm: collapse them in diffs and keep them out of language statistics.
+vendor/** linguist-vendored linguist-generated=true
+**/package-lock.json linguist-generated=true

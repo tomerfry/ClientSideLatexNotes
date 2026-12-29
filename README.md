@@ -6,7 +6,9 @@ Lemma is a note-taking app for mathematics. You type LaTeX on the left and the
 typeset note appears on the right as you type. The compiler, the autocomplete
 engine and the lesson checker are real Python, executed client-side by
 [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly) - there is no
-server and nothing you write leaves your machine.
+server and nothing you write leaves your machine. The only things the page
+downloads are its own files and, once, the Python runtime (about 6 MB, from
+the jsDelivr CDN).
 
 **Try it:** <https://tomerfry.github.io/ClientSideLatexNotes/>
 
@@ -18,7 +20,7 @@ server and nothing you write leaves your machine.
 |---|---|
 | ✅ | Project scaffold, CI, GitHub Pages deployment |
 | ✅ | LaTeX engine (Python): tokenizer, parser, HTML renderer, diagnostics ([how it works](docs/engine.md)) |
-| ⬜ | Editor with live preview (Pyodide worker, KaTeX math) |
+| ✅ | Editor with live preview: Pyodide in a worker, KaTeX math, problems marked as you type, preview ↔ source ([how it works](docs/frontend.md)) |
 | ⬜ | Context-aware autocomplete with symbol previews and snippets |
 | ⬜ | Notes library: local storage, import / export |
 | ⬜ | Math themes and a setting for everything |
@@ -28,16 +30,24 @@ server and nothing you write leaves your machine.
 
 ```
 index.html          app shell
-src/                browser code - plain ES modules, no framework, no bundler
-  core/             dom helpers, utilities
+src/                browser code - plain ES modules, no framework, no bundler (docs/frontend.md)
+  core/             dom helpers, utilities, settings store and schema
+  engine/           the worker that runs Python, and the client that talks to it
+  editor/           LaTeX language, pairing and the CodeMirror wrapper
+  preview/          rendering the compiled note: block diffing, KaTeX, source mapping
+  app/              live compilation, the saved draft
   ui/               application frame and widgets
-styles/             design tokens (themes are sets of token values) and layout
+styles/             design tokens (themes are sets of token values), layout,
+                    and document.css: the stylesheet of the typeset note
 python/texnotes/    the engine - pure standard-library Python (docs/engine.md)
 python/manifest.json  files the browser downloads into Pyodide's filesystem
+assets/notes/       notes that ship with the app
+vendor/             CodeMirror 6 and KaTeX, pinned and rebuilt by `npm run vendor`
 tests/python/       engine tests (run natively: no browser needed)
-tests/fixtures/     LaTeX notes used by the tests
 tests/js/           unit tests for the browser modules (node --test)
-tools/              dev server, static checks, site assembly
+tests/e2e/          the engine on Pyodide, and the whole app in a real browser
+tests/fixtures/     LaTeX notes used by the tests
+tools/              dev server, static checks, site assembly, vendoring
 ```
 
 The app is a static site: what is in the repository is what the browser runs.
@@ -51,6 +61,10 @@ Requirements: Python 3.10+ and Node 22+ (Node is only used for tests and tools).
 ```sh
 python tools/serve.py          # http://localhost:8000
 npm test                       # static checks + Python tests + JS tests
+
+npm run setup:e2e              # once: Pyodide for Node and a browser driver, into tests/e2e/
+npm run test:wasm              # the Python tests again, on Pyodide
+npm run test:e2e               # the app in your installed Chrome or Edge
 ```
 
 Any static file server works, but `tools/serve.py` pins the MIME types module
