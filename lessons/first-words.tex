@@ -1,0 +1,39 @@
+%! title Your first words
+%! about Text becomes paragraphs: an empty line begins a new one.
+A note in Lemma is plain text. What you type is typeset next to it, as you
+type it.
+
+LaTeX decides where the lines break. However many spaces you put between two
+words, and wherever you end a line of the source, the words flow together
+into one paragraph:
+
+\begin{demo}
+These    words are
+on three
+lines of the source.
+\end{demo}
+
+An \emph{empty line} is what begins a new paragraph:
+
+\begin{demo}
+The first paragraph.
+
+The second paragraph.
+\end{demo}
+
+%! start
+This is my first note.
+
+%! goal Write a second paragraph
+%! paragraphs 2
+%! hint Leave one line empty, then go on writing.
+
+%! bonus Twenty words or more in the note
+%! words 20
+
+%! solution
+This is my first note.
+
+It has a second paragraph now.
+
+%! done That is all a paragraph takes. Everything else in LaTeX is a command, and commands begin with a backslash.

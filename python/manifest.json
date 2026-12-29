@@ -8,6 +8,7 @@
     "texnotes/complete.py",
     "texnotes/knowledge.py",
     "texnotes/lang.py",
+    "texnotes/lessons.py",
     "texnotes/lexer.py",
     "texnotes/parser.py",
     "texnotes/render.py",

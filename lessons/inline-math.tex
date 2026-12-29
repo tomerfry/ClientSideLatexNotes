@@ -1,0 +1,38 @@
+%! title Formulas in a sentence
+%! about Between two dollar signs, letters are variables and the spacing is the formula's own.
+%! needs first-words
+A formula inside a sentence stands between two dollar signs. In there, LaTeX
+sets letters as variables and spaces the symbols itself:
+
+\begin{demo}
+If x > 0 then x + 1 > 1.
+
+If $x > 0$ then $x + 1 > 1$.
+\end{demo}
+
+Everything mathematical belongs in a formula, even a single letter: compare
+the two lines above. Words do not: in a formula they would be set as
+products of variables.
+
+Lemma closes the dollar for you. Type \verb|$| and it writes the pair, with
+the cursor in between.
+
+%! start
+Let x be a real number with x > 0. Then x + 1/x >= 2.
+
+%! goal The variable $x$, as a formula of its own
+%! want $x$
+%! exact
+%! hint `$x$`: a dollar sign before the letter, and one after.
+
+%! goal The condition $x > 0$
+%! want $x > 0$
+
+%! goal The claim $x + 1/x \ge 2$
+%! want $x + 1/x \ge 2$
+%! hint “Greater or equal” is `\ge`. In a formula, Lemma writes it for you when you type `>=`.
+
+%! solution
+Let $x$ be a real number with $x > 0$. Then $x + 1/x \ge 2$.
+
+%! done Some write `\(` and `\)` instead of the two dollars. They mean the same, and both are right here.

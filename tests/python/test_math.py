@@ -189,6 +189,30 @@ class ReferenceTest(unittest.TestCase):
         self.assertEqual(labels["thm"]["line"], 2)
         self.assertEqual(labels["sec"]["title"], "S")
 
+    def test_a_label_in_a_heading_or_in_a_caption_names_what_that_heads(self):
+        """As in LaTeX: the number is given before the words are set, so the label in them has it."""
+        source = ("\\section{First}\n\\begin{theorem} x \\end{theorem}\n\\section{Groups\\label{sec}}\n"
+                  "\\begin{figure}\\caption{A circle.\\label{fig}}\\end{figure}\n"
+                  "\\begin{table}\\caption{Numbers.\\label{tab}}\\end{table}\n"
+                  "\\subsection*{Aside\\label{aside}}\nSee \\ref{sec}, \\ref{fig} and \\ref{tab}.")
+        result = compile_tex(source)
+        self.assertEqual({key: (info["kind"], info["num"]) for key, info in result["labels"].items()},
+                         {"sec": ("section", "2"), "fig": ("figure", "1"), "tab": ("table", "1"), "aside": ("section", "")})
+        self.assertEqual(result["labels"]["sec"]["title"], "Groups")
+        self.assertEqual(codes(source), [])
+        last = result["blocks"][-1]["html"]
+        for expected in ('href="#sec-2" data-ref="sec">2<', 'href="#fig-1" data-ref="fig">1<', 'href="#tab-1" data-ref="tab">1<'):
+            self.assertIn(expected, last)
+
+    def test_a_label_in_a_caption_that_heads_nothing_names_what_came_before(self):
+        labels = compile_tex("\\section{S}\n\\caption{Alone.\\label{c}}")["labels"]
+        self.assertEqual((labels["c"]["kind"], labels["c"]["num"]), ("section", "1"))
+
+    def test_a_label_twice_in_headings_is_said_once(self):
+        source = "\\section{A\\label{x}}\n\\section{B\\label{x}}"
+        self.assertEqual(codes(source), ["duplicate-label"])
+        self.assertEqual(compile_tex(source)["labels"]["x"]["num"], "2")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,44 @@
+%! title Commands of your own
+%! about \newcommand gives a name to what you type again and again.
+%! needs symbols
+What you write often deserves a name. \verb|\newcommand| takes the name, and
+what it stands for:
+
+\begin{demo}
+\newcommand{\F}{\mathbb{F}}
+A vector space over a field $\F$.
+\end{demo}
+
+A command is defined once, usually at the top of the note, and used from
+there on. When the notation changes, you change one line. A name that was
+never defined stands on the page as it was typed: take the first line out of
+the example.
+
+Name a command for what it \emph{means}: \verb|\F| for the field, and not
+\verb|\bbF| for how it is printed.
+
+Three such names are drawn here without a definition: \verb|\N|, \verb|\Z|
+and \verb|\R|. LaTeX itself knows none of them, so a note that is to be
+compiled elsewhere defines them too.
+
+%! start
+The rationals $\mathbb{Q}$ are a subset of the complex numbers $\mathbb{C}$, and $\mathbb{Q}$ is countable while $\mathbb{C}$ is not.
+
+%! goal A command `\Q` for the rationals
+%! defines \Q
+%! hint `\newcommand{\Q}{\mathbb{Q}}` on a line of its own, above the sentence.
+
+%! goal A command `\C` for the complex numbers
+%! defines \C
+
+%! goal The sentence is written with both
+%! uses \Q \C
+%! want rationals $\mathbb{Q}$ ... complex numbers $\mathbb{C}$ ... $\mathbb{Q}$ is countable ... $\mathbb{C}$ is not
+%! hint Write `$\Q$` where the sentence has `$\mathbb{Q}$`, and `$\C$` for the complex numbers.
+
+%! solution
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+The rationals $\Q$ are a subset of the complex numbers $\C$, and $\Q$ is countable while $\C$ is not.
+
+%! done Lemma knows your commands from the moment you define them, and suggests them as you type. Commands for all your notes go in the settings, under Document, in the shared preamble.

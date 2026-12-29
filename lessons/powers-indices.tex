@@ -1,0 +1,40 @@
+%! title Powers and indices
+%! about ^ raises, _ lowers, and braces say how much.
+%! needs inline-math
+In a formula, \verb|^| raises what follows it and \verb|_| lowers it:
+
+\begin{demo}
+$x^2$, \quad $a_n$, \quad $x_1^2$
+\end{demo}
+
+Each takes \emph{one} thing. To raise or lower more than one character,
+group them in braces:
+
+\begin{demo}
+$2^10$ is not $2^{10}$, \quad and $a_n+1$ is not $a_{n+1}$.
+\end{demo}
+
+Braces group, and are not printed. They nest: $e^{x^2}$ is \verb|e^{x^2}|.
+
+%! start
+The sequence is defined by a_1 = 2 and a_n+1 = a_n^2, so a_10 = 2^512.
+
+%! goal The first term: $a_1 = 2$
+%! want $a_1 = 2$
+%! hint A formula stands between two dollar signs: `$a_1 = 2$`.
+
+%! goal The rule: $a_{n+1} = a_n^2$
+%! want $a_{n+1} = a_n^2$
+%! hint All of n+1 is the index: `a_{n+1}`.
+
+%! goal The tenth term: $a_{10} = 2^{512}$
+%! want $a_{10} = 2^{512}$
+%! hint Two digits in the index and three in the power: both need braces.
+
+%! goal No warnings left
+%! clean
+
+%! solution
+The sequence is defined by $a_1 = 2$ and $a_{n+1} = a_n^2$, so $a_{10} = 2^{512}$.
+
+%! done An index and a power on the same letter go in either order: `x_1^2` and `x^2_1` are the same formula.

@@ -27,11 +27,8 @@ def _adopt_definitions(state: State, preamble: State) -> None:
     state.bidi = state.bidi or preamble.bidi
 
 
-def compile_source(source: str, raw_options: dict | None = None) -> dict:
-    """Compile ``source`` and return a JSON-serialisable result.
-
-    Never raises on bad LaTeX: problems are reported in ``diagnostics``.
-    """
+def parse_note(source: str, raw_options: dict | None = None) -> tuple[State, list]:
+    """Read ``source``: what the note defines, counts and reports, and the tree of what it says."""
     options = Options(raw_options)
     state = State(source, options)
     if options.preamble.strip():
@@ -56,7 +53,19 @@ def compile_source(source: str, raw_options: dict | None = None) -> dict:
     for key, start, end in state.ref_uses:
         if key not in state.labels:
             state.diag("warning", "undefined-ref", f"reference to undefined label '{key}'", start, end, hint=REF_HINT)
+    return state, nodes
 
+
+def compile_source(source: str, raw_options: dict | None = None, read=None) -> dict:
+    """Compile ``source`` and return a JSON-serialisable result.
+
+    Never raises on bad LaTeX: problems are reported in ``diagnostics``.
+    ``read(state, nodes)`` is shown the note as it was read, before it is
+    rendered: who has more to ask of it need not read it again.
+    """
+    state, nodes = parse_note(source, raw_options)
+    if read is not None:
+        read(state, nodes)
     renderer = Renderer(state)
     blocks = renderer.document(nodes)
 

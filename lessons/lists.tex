@@ -1,0 +1,47 @@
+%! title Lists
+%! about Bulleted and numbered lists, and lists within lists.
+%! needs first-words
+A list is an \emph{environment}: it begins with \verb|\begin{...}|, ends with
+\verb|\end{...}|, and every \verb|\item| in between is one entry.
+
+\begin{demo}
+\begin{itemize}
+  \item bullets, in \texttt{itemize}
+  \item one \verb|\item| for each
+\end{itemize}
+\end{demo}
+
+\texttt{enumerate} numbers its entries instead:
+
+\begin{demo}
+\begin{enumerate}
+  \item first
+  \item second
+\end{enumerate}
+\end{demo}
+
+Type \verb|\begin{enumerate}| and press Enter: Lemma writes the
+\verb|\end{enumerate}| for you, and a new \verb|\item| at every Enter after
+that. A list may stand inside an item of another.
+
+%! start
+To prove a statement for every natural number by induction:
+
+check it for the first number, assume it for some number, and prove it for the next.
+
+%! goal A numbered list of the three steps
+%! want \begin{enumerate} \item ... \item ... \item ... \end{enumerate}
+%! hint `\begin{enumerate}`, then three lines that each begin with `\item`, then `\end{enumerate}`.
+
+%! bonus A bulleted list inside one of the steps
+%! want \begin{enumerate} \item \begin{itemize} \item ... \end{itemize} \end{enumerate}
+
+%! solution
+To prove a statement for every natural number by induction:
+\begin{enumerate}
+  \item check it for the first number,
+  \item assume it for some number,
+  \item and prove it for the next.
+\end{enumerate}
+
+%! done There is a third kind, `description`, whose entries begin with a term: `\item[term]`.

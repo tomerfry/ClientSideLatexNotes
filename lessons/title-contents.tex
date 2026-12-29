@@ -1,0 +1,47 @@
+%! title A title and a table of contents
+%! about Say once what the note is called; LaTeX lays out the title and lists the sections.
+%! needs sections
+\verb|\title|, \verb|\author| and \verb|\date| only \emph{say} what the note
+is called, who wrote it and when. \verb|\maketitle| is what prints them.
+
+\begin{demo}
+\title{Notes on Analysis}
+\author{Emmy Noether}
+\date{Spring term}
+\maketitle
+\end{demo}
+
+\verb|\tableofcontents| prints the list of your sections with their numbers.
+It is made anew whenever the note changes: you never edit it.
+
+%! start
+\section{Sequences}
+A sequence is a list of numbers that goes on for ever.
+
+\section{Series}
+A series is the sum of a sequence.
+
+%! goal A title of your own, printed at the top
+%! has title
+%! hint `\title{...}` says the title; `\maketitle` after it is what prints it.
+
+%! goal The title block names its author
+%! has author
+
+%! goal After the title, a table of contents
+%! want \maketitle \tableofcontents
+%! hint One line: `\tableofcontents`.
+
+%! solution
+\title{Notes on Analysis}
+\author{A. Student}
+\maketitle
+\tableofcontents
+
+\section{Sequences}
+A sequence is a list of numbers that goes on for ever.
+
+\section{Series}
+A series is the sum of a sequence.
+
+%! done Without `\date`, the title block carries today's date. `\date{}` leaves the date out.

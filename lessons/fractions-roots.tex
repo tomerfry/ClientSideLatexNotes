@@ -1,0 +1,45 @@
+%! title Fractions and roots
+%! about One thing over another, and what stands under a root.
+%! needs powers-indices display-math
+A fraction is \verb|\frac{top}{bottom}|: two arguments, each in braces of its
+own.
+
+\begin{demo}
+\[ \frac{a + b}{2} \]
+\end{demo}
+
+A root is \verb|\sqrt{...}|. The $n$-th root takes $n$ in square brackets:
+
+\begin{demo}
+$\sqrt{2}$, \quad $\sqrt[3]{x + 1}$
+\end{demo}
+
+Both nest: a root may stand in a fraction, and a fraction under a root.
+
+In a formula, type \verb|//| and Lemma writes the fraction for you; Tab takes
+you from the top to the bottom, and then out.
+
+%! start
+The solutions of $ax^2 + bx + c = 0$ are
+
+%! goal A displayed formula with a fraction in it
+%! want \[ \frac{...}{...} \]
+%! hint A displayed formula stands between `\[` and `\]`.
+%! hint `\frac` takes the top first: `\frac{top}{bottom}`.
+
+%! goal A root over $b^2 - 4ac$
+%! want \[ \sqrt{b^2 - 4ac} \]
+%! hint `\sqrt{b^2 - 4ac}`: all that stands under the root goes in its braces.
+
+%! goal The whole formula: $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$
+%! want \[ \frac{-b \pm \sqrt{b^2 - 4ac}}{2a} \]
+%! hint Plus-or-minus is `\pm`.
+
+%! bonus The cube root of 2, in a sentence
+%! want $\sqrt[3]{2}$
+
+%! solution
+The solutions of $ax^2 + bx + c = 0$ are
+\[ x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}. \]
+
+%! done In a sentence a fraction is set small, to fit its line. `\dfrac` sets it at full size there, at the price of pushing the lines apart.

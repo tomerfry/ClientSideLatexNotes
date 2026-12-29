@@ -1,0 +1,51 @@
+%! title References
+%! about Label anything that has a number, and refer to it by name.
+%! needs proofs numbers-references
+\verb|\label| names whatever was numbered last. Put it right after
+\verb|\section{...}| to name the section, or at the start of a theorem to
+name the theorem. \verb|\ref| prints the number:
+
+\begin{demo}
+\section{Groups}\label{sec:groups}
+\begin{theorem}\label{thm:unique}
+  The neutral element of a group is unique.
+\end{theorem}
+Theorem~\ref{thm:unique} is the first result of Section~\ref{sec:groups}.
+\end{demo}
+
+The \verb|~| is a space at which the line will not break: it keeps the word
+and its number together.
+
+%! start
+\section{Groups}
+\begin{lemma}
+  The neutral element of a group is unique.
+\end{lemma}
+\begin{theorem}
+  The inverse of an element of a group is unique.
+\end{theorem}
+\begin{proof}
+  As in the proof of the lemma above, in this section.
+\end{proof}
+
+%! goal The proof refers to the lemma by its number
+%! refers lemma
+%! hint `\label{lem:neutral}` right after `\begin{lemma}`, and `Lemma~\ref{lem:neutral}` in the proof.
+
+%! goal It refers to the section by its number as well
+%! refers section
+%! hint `\label{sec:groups}` right after the heading, and `Section~\ref{sec:groups}` in the proof.
+
+%! solution
+\section{Groups}\label{sec:groups}
+\begin{lemma}\label{lem:neutral}
+  The neutral element of a group is unique.
+\end{lemma}
+\begin{theorem}
+  The inverse of an element of a group is unique.
+\end{theorem}
+\begin{proof}
+  As in the proof of Lemma~\ref{lem:neutral} in Section~\ref{sec:groups}.
+\end{proof}
+
+%! done A reference to a label that does not exist is a warning in Lemma, underlined where it stands: a number never goes missing unnoticed.

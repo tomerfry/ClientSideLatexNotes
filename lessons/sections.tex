@@ -1,0 +1,43 @@
+%! title Headings
+%! about Sections and subsections number themselves, and fill the outline.
+%! needs first-words
+\verb|\section{...}| begins a section and \verb|\subsection{...}| a part of
+one. LaTeX numbers them: move one, and the numbers follow.
+
+\begin{demo}
+\section{Series}
+\subsection{Partial sums}
+The partial sums of a series are\dots
+\end{demo}
+
+With a star, a heading has no number: \verb|\section*{Preface}|.
+
+Headings are also how you find your way about a long note. In your own notes,
+the outline in Lemma's sidebar lists them, and a click takes you there.
+
+%! start
+A sequence is a list of numbers that goes on for ever.
+
+It converges if its terms come as close as we please to one number.
+
+The terms $1/n$ come as close as we please to $0$.
+
+%! goal A section called “Sequences”
+%! want \section{Sequences}
+%! hint A heading stands on a line of its own, before the paragraph it heads.
+
+%! goal Under it, a subsection “Convergence” and then a subsection “An example”
+%! want \section{Sequences} \subsection{Convergence} \subsection{An example}
+%! hint `\subsection{Convergence}` before the second paragraph, `\subsection{An example}` before the third.
+
+%! solution
+\section{Sequences}
+A sequence is a list of numbers that goes on for ever.
+
+\subsection{Convergence}
+It converges if its terms come as close as we please to one number.
+
+\subsection{An example}
+The terms $1/n$ come as close as we please to $0$.
+
+%! done Below these there are `\subsubsection` and `\paragraph`, and above them `\chapter` and `\part`.

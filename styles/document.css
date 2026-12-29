@@ -20,6 +20,9 @@
 * { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 
 .page { position: relative; max-width: var(--doc-width, 46rem); margin: 0 auto; padding: 2.4rem 2.4rem 45vh; }
+/* A text that is read and not written (a lesson): its end need not come up to where a cursor would be. */
+.page.aside { padding: 1.6rem 1.7rem 4rem; }
+[hidden] { display: none !important; }
 
 .doc {
   color: var(--ink);
@@ -59,7 +62,7 @@
    lays a formula out in boxes: in a line written from the right they would be
    put in the wrong order, and the brackets of $[a,b)$ mirrored. */
 .tex, .katex, .verbatim, .unsupported pre, code, .link.mono, .cite-key, .tex-error, .tex-unknown, .env-label,
-.unsupported-label { direction: ltr; unicode-bidi: isolate; }
+.unsupported-label, .demo-source, .demo-edit { direction: ltr; unicode-bidi: isolate; }
 /* A number or a name that the engine wrote does not mix with the words beside it:
    "1.", "(a)" and "Theorem 2" stay as they are next to a word written the other way. */
 .sec-num, .toc-num, .thm-head, .proof-head, .cap-label, .ref, .cite, .fn-ref, .qed { unicode-bidi: isolate; }
@@ -277,6 +280,49 @@ blockquote.env { margin: 1em 0; padding: .1em 0; padding-inline-start: 1.2em; bo
 .unsupported-label { padding: .4em .9em; border-bottom: 1px dashed var(--rule); color: var(--ink-dim); font: 12px var(--font-ui); }
 .unsupported pre { margin: 0; border-radius: 0; background: none; color: var(--ink-dim); }
 
+/* ── an example: what was typed, and beside it what that gives ── */
+/* Side by side where there is room for both, one above the other where there is not. In a
+   lesson what was typed is a field (.demo-try, made by src/lessons/demos.js); in a note, and
+   on paper, it is the text as it stands. */
+.env-demo {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); gap: 1px;
+  margin: 1.15em 0; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden;
+  background: var(--rule);
+}
+.demo-source, .demo-try, .demo-result { min-width: 0; margin: 0; }
+.demo-source, .demo-try {
+  background: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  font: .82em/1.55 var(--font-mono); tab-size: 4; text-align: left;
+}
+.demo-source { padding: .75em .95em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.demo-source code { font: inherit; }
+.demo-result { padding: .75em .95em; background: var(--paper); overflow-x: auto; }
+.demo-result > :first-child { margin-top: 0; }
+.demo-result > :last-child { margin-bottom: 0; }
+.demo-result .tex-display { margin: .35em 0; }
+.demo-try { position: relative; display: flex; flex-direction: column; }
+.demo-edit {
+  flex: 1 0 auto; display: block; width: 100%; min-height: 3.05em; margin: 0; padding: .75em 2.3em .75em .95em;
+  border: 0; outline: 0; resize: none; overflow: hidden;
+  background: transparent; color: var(--ink); caret-color: var(--doc-accent);
+  font: inherit; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.demo-edit:focus-visible { box-shadow: inset 0 0 0 2px var(--doc-accent); }
+/* That it can be typed in is said by a pencil in the corner, which goes when it has been. */
+.demo-try::after {
+  content: "\270E"; position: absolute; top: .35em; right: .55em;
+  color: var(--ink-dim); font: 1.1em/1 var(--font-ui); pointer-events: none;
+}
+.env-demo[data-changed] .demo-try::after { content: none; }
+.demo-reset {
+  position: absolute; top: .3em; right: .3em; width: 1.9em; height: 1.9em; padding: 0;
+  border: 1px solid var(--ink-dim); border-radius: 5px; background: var(--paper); color: var(--ink-dim);
+  font: 1.15em/1 var(--font-ui); cursor: pointer;
+}
+.demo-reset:hover, .demo-reset:focus-visible { color: var(--ink); border-color: var(--doc-accent); outline: 0; }
+.demo-problem { margin: 0; padding: .35em .95em .5em; color: var(--err); font: .92em/1.4 var(--font-ui); }
+.env-demo[data-changed] { border-color: var(--doc-accent); }
+
 /* ── tables and floats ─────────────────────────────────────── */
 .table-wrap { margin: 1em 0; overflow-x: auto; }
 .float .table-wrap { margin: 0; }
@@ -352,10 +398,11 @@ blockquote.env { margin: 1em 0; padding: .1em 0; padding-inline-start: 1.2em; bo
   .page { max-width: none; padding: 0; }
   .page.stale > .doc { opacity: 1; }
   .doc { font-size: 11.5pt; }
-  .marker, .empty { display: none; }
+  .marker, .empty, .demo-try { display: none; }
+  .demo-source[hidden] { display: block !important; }   /* on paper an example is what was typed */
   a { color: inherit; text-decoration: none; }
   .pagebreak { border: 0; margin: 0; }
   .pagebreak::after { content: none; }
-  .thm, .proof, .float, .verbatim, .tex-display { break-inside: avoid; }
+  .thm, .proof, .float, .verbatim, .tex-display, .env-demo { break-inside: avoid; }
   .sec { break-after: avoid; }
 }

@@ -30,7 +30,7 @@ from .lexer import (
     STAR, SUB, SUP, TEXT, TILDE, VERB, VERBENV, WS, split_verb, split_verbatim_env, tokenize,
 )
 from .state import (
-    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, expansion, plain_text,
+    PROOF_LIKE, SECTION_LEVELS, Node, State, Theorem, UserEnv, anchor_slug, expansion, plain_text, theorem_kind,
     to_alpha, to_roman,
 )
 from .textdata import (
@@ -86,7 +86,7 @@ FLOAT_ENVS = {"figure", "table", "figure*", "table*", "wrapfigure", "subfigure",
 #: Plain containers: name -> argument spec to discard ('o' optional, 'm' mandatory).
 CONTAINER_ENVS = {
     "quote": "", "quotation": "", "verse": "", "center": "", "flushleft": "", "flushright": "",
-    "abstract": "", "minipage": "ooom", "multicols": "m", "spacing": "m", "titlepage": "",
+    "abstract": "", "minipage": "ooom", "multicols": "m", "spacing": "m", "titlepage": "", "demo": "",
     "appendices": "", "framed": "", "mdframed": "o", "tcolorbox": "o", "columns": "o",
     "column": "m", "adjustbox": "m", "small": "", "large": "", "footnotesize": "",
     "subequations": "", "samepage": "", "sloppypar": "", "landscape": "", "singlespace": "",
@@ -897,6 +897,9 @@ class Parser:
 
     def expand_macro(self, macro, pos: int) -> None:
         start = self.i
+        name = self.toks[start][1][1:]
+        self.st.used_macros.add(name)
+        self.st.macro_sites.setdefault(pos, set()).add(name)
         self.i += 1
         if macro.nargs:
             args = self.read_macro_args(macro.nargs, macro.default)
@@ -1627,7 +1630,8 @@ class Parser:
             anchor = st.anonymous_id("eq")
         for key, label_pos, number in pending_labels:
             st.add_label(key, label_pos, {"kind": "equation", "num": number, "id": anchor or "", "title": ""})
-        return Node("dmath", None, pos, parts=parts, id=anchor, env=env)
+        # ``num``: the number it is printed with, its first if it has several; none for one that has none.
+        return Node("dmath", None, pos, parts=parts, id=anchor, env=env, num=first_number or "")
 
     # ── environments ──────────────────────────────────────────────────────
 
@@ -1734,10 +1738,30 @@ class Parser:
         if base in TITLED_CONTAINERS and self.toks[self.i][0] == LBRACE:
             title = self.read_inline_arg()
         heading = st.name("abstract") if base == "abstract" else None
+        first = self.i
         children = self.parse_blocks(0)
-        align = self.finish_env(name, pos)
-        return Node("env", children, pos, name=base, title=title, align=align, known=spec is not None,
-                    heading=heading)
+        node = Node("env", children, pos, name=base, title=title, known=spec is not None, heading=heading)
+        if base == "demo":
+            node.a["source"] = self.written(first, self.i)
+        node.a["align"] = self.finish_env(name, pos)
+        return node
+
+    def written(self, first: int, last: int) -> str:
+        """The source between two tokens, as it was typed: comments, spacing and all."""
+        toks = self.toks
+        start, end = toks[first][2], toks[last][2]
+        if self.regions or not 0 <= start <= end <= len(self.src):
+            # Inside what a command of the note stands for there is no source to show: what it became is.
+            text = "".join(tok[1] for tok in toks[first:last])
+        else:
+            text = self.src[start:end]
+        lines = text.expandtabs(4).split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        margin = min((len(line) - len(line.lstrip()) for line in lines if line.strip()), default=0)
+        return "\n".join(line[margin:].rstrip() for line in lines)
 
     def env_language(self, name: str, pos: int, base: str) -> Node:
         """A part of the note that says which language it is in, or which way it is written.
@@ -1767,7 +1791,8 @@ class Parser:
         number = st.step(spec.counter) if spec.numbered else ""
         ident = f"{spec.counter}-{anchor_slug(number)}" if number else st.anonymous_id("thm")
         title = st.theorem_title(spec)
-        st.current_ref = {"kind": "theorem", "num": number, "id": ident, "title": title}
+        what = theorem_kind(name, spec)
+        st.current_ref = {"kind": "theorem", "num": number, "id": ident, "title": title, "what": what}
         outline_title = f"{title} {number}".strip()
         if note:
             outline_title += f" ({plain_text(note)})"
@@ -1776,7 +1801,7 @@ class Parser:
         children = self.parse_blocks(0)
         self.finish_env(name, pos)
         return Node("theorem", children, pos, title=title, number=number, note=note,
-                    style=spec.style, id=ident, env=name)
+                    style=spec.style, id=ident, env=name, what=what)
 
     def env_proof(self, name: str, pos: int, base: str) -> Node:
         heading = self.st.name(base)
@@ -2495,12 +2520,31 @@ class Parser:
 
     # ── block command handlers ────────────────────────────────────────────
 
+    def read_naming_arg(self) -> tuple[list, list]:
+        """The argument of a heading or a caption, and the labels in it.
+
+        ``\\caption{A circle.\\label{fig:circle}}`` names the figure, which
+        gets its number only after the caption is read: the labels are kept
+        until then (``name_held``).
+        """
+        st = self.st
+        outer, st.held_labels = st.held_labels, []
+        try:
+            children = self.read_inline_arg()
+        finally:
+            held, st.held_labels = st.held_labels, outer
+        return children, held
+
+    def name_held(self, held: list) -> None:
+        for key, pos in held:
+            self.st.add_label(key, pos)
+
     def b_section(self, name: str, pos: int) -> Node:
         st = self.st
         self.i += 1
         star = self.eat_star()
         self.read_optional_raw()
-        title = self.read_inline_arg()
+        title, held = self.read_naming_arg()
         level = SECTION_LEVELS[name]
         numbered = not star and st.opts.number_sections and level <= st.opts.secnum_depth
         number = st.step_section(level, numbered)
@@ -2511,6 +2555,7 @@ class Parser:
             ident = f"sec-u{st.unnumbered_headings}"
         text = plain_text(title)
         st.current_ref = {"kind": "section", "num": number, "id": ident, "title": text}
+        self.name_held(held)
         st.outline.append({"level": level, "kind": "section", "title": text, "number": number, "id": ident,
                            "pos": pos, "line": st.lines.line(pos)})
         return Node("heading", title, pos, level=level, number=number, id=ident)
@@ -2528,7 +2573,7 @@ class Parser:
         self.i += 1
         self.eat_star()
         self.read_optional_raw()
-        children = self.read_inline_arg()
+        children, held = self.read_naming_arg()
         label = None
         if self.float_stack and not self.float_stack[-1]["sub"]:
             info = self.float_stack[-1]
@@ -2537,6 +2582,7 @@ class Parser:
             info["id"] = info["id"] or f"{info['kind'][:3]}-{anchor_slug(number)}"
             st.current_ref = {"kind": info["kind"], "num": number, "id": info["id"], "title": title}
             label = f"{title} {number}"
+        self.name_held(held)
         return Node("caption", children, pos, label=label)
 
     def b_vspace(self, name: str, pos: int) -> Node | None:

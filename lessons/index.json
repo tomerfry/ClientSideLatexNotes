@@ -1,0 +1,54 @@
+{
+  "title": "Learn LaTeX by writing it",
+  "about": "Twenty-four short lessons. Each shows one thing, then asks you to write it. However you write it, if the page comes out right, it is right.",
+  "chapters": [
+    {
+      "id": "words",
+      "title": "Words",
+      "about": "Paragraphs, emphasis, and the characters LaTeX keeps for itself.",
+      "lessons": ["first-words", "emphasis", "special-characters"]
+    },
+    {
+      "id": "structure",
+      "title": "Structure",
+      "about": "Headings, lists and a title: the skeleton of a note.",
+      "lessons": ["sections", "lists", "title-contents"]
+    },
+    {
+      "id": "formulas",
+      "title": "Formulas",
+      "about": "Mathematics in a sentence, and on a line of its own.",
+      "lessons": ["inline-math", "powers-indices", "display-math", "symbols"]
+    },
+    {
+      "id": "building",
+      "title": "Bigger formulas",
+      "about": "Fractions, sums, brackets that grow, matrices.",
+      "lessons": ["fractions-roots", "sums-integrals", "brackets", "matrices-cases"]
+    },
+    {
+      "id": "derivations",
+      "title": "Derivations",
+      "about": "Several lines kept in step, numbered, and referred to.",
+      "lessons": ["aligned", "numbers-references"]
+    },
+    {
+      "id": "theorems",
+      "title": "Theorems",
+      "about": "Statements, proofs, and references that keep their numbers right.",
+      "lessons": ["theorems", "proofs", "cross-references"]
+    },
+    {
+      "id": "commands",
+      "title": "Your own commands",
+      "about": "Teach LaTeX the words of your subject.",
+      "lessons": ["new-commands", "arguments"]
+    },
+    {
+      "id": "more",
+      "title": "Tables, asides, languages",
+      "about": "A table, a footnote, a link, and a note written from the right.",
+      "lessons": ["tables", "footnotes-links", "hebrew"]
+    }
+  ]
+}

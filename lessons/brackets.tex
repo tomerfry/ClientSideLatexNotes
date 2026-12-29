@@ -1,0 +1,44 @@
+%! title Brackets that grow
+%! about \left and \right make a bracket as tall as what it holds.
+%! needs fractions-roots
+A bracket that is typed as it is stays the size of a letter, whatever stands
+inside it. \verb|\left| and \verb|\right| before a pair of brackets make them
+grow to fit:
+
+\begin{demo}
+\[ (\frac{1}{n})^2
+   \qquad
+   \left( \frac{1}{n} \right)^2 \]
+\end{demo}
+
+They come in pairs, and work with every bracket: \verb|( )|, \verb|[ ]|,
+\verb/| |/, and the braces of a set, which need a backslash of their own
+because plain braces group:
+
+\begin{demo}
+\[ \left\{ \frac{1}{n} : n \in \mathbb{N} \right\}
+   \qquad
+   \left| \frac{a}{b} \right| \]
+\end{demo}
+
+%! start
+The sequence
+\[ (1 + \frac{1}{n})^n \]
+increases, and its terms form the set
+\[ \{ (1 + \frac{1}{n})^n : n \in \mathbb{N} \}. \]
+
+%! goal Parentheses that grow to fit the fraction, with `\left(` and `\right)`: $\left( 1 + \frac{1}{n} \right)^n$
+%! want \[ \left( 1 + \frac{1}{n} \right)^n \]
+%! hint `\left(` where the bracket opens, `\right)` where it closes.
+
+%! goal The braces of the set grow as well, with `\left\{` and `\right\}`
+%! want \[ \left\{ ... \right\} \]
+%! hint The braces of a set are `\{` and `\}`; with a size, `\left\{` and `\right\}`.
+
+%! solution
+The sequence
+\[ \left( 1 + \frac{1}{n} \right)^n \]
+increases, and its terms form the set
+\[ \left\{ \left( 1 + \frac{1}{n} \right)^n : n \in \mathbb{N} \right\}. \]
+
+%! done Lemma pairs them for you: type `\left(` and the `\right)` is written with it.

@@ -1,0 +1,45 @@
+%! title Proofs
+%! about A proof begins with the word and ends with the square.
+%! needs theorems
+A proof goes in \texttt{proof}. LaTeX begins it with the word \emph{Proof}
+and ends it with the square that says it is done:
+
+\begin{demo}
+\begin{proof}
+  Let $e$ and $f$ be neutral. Then $e = ef = f$.
+\end{proof}
+\end{demo}
+
+If it is not the statement right above that is being proved, say in square
+brackets what is:
+
+\begin{demo}
+\begin{proof}[Proof of the lemma]
+  Immediate from the definition.
+\end{proof}
+\end{demo}
+
+%! start
+\begin{theorem}
+  The neutral element of a group is unique.
+\end{theorem}
+
+Let $e$ and $f$ be neutral elements. Then $e = ef$ because $f$ is neutral, and $ef = f$ because $e$ is. Hence $e = f$.
+
+%! goal The argument as a proof, after the theorem
+%! want \begin{theorem} ... \end{theorem} \begin{proof} Let $e$ and $f$ be neutral elements \end{proof}
+%! hint `\begin{proof}` before “Let”, and `\end{proof}` after the last sentence.
+
+%! bonus The chain $e = ef = f$ displayed inside the proof
+%! want \begin{proof} \[ e = ef = f \] \end{proof}
+
+%! solution
+\begin{theorem}
+  The neutral element of a group is unique.
+\end{theorem}
+
+\begin{proof}
+  Let $e$ and $f$ be neutral elements. Then $e = ef$ because $f$ is neutral, and $ef = f$ because $e$ is. Hence $e = f$.
+\end{proof}
+
+%! done When a proof ends with a displayed formula, `\qedhere` at the end of the formula puts the square on its line.
