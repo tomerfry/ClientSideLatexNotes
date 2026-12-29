@@ -2,6 +2,9 @@
   "package": "texnotes",
   "files": [
     "texnotes/__init__.py",
-    "texnotes/lexer.py"
+    "texnotes/lexer.py",
+    "texnotes/parser.py",
+    "texnotes/state.py",
+    "texnotes/textdata.py"
   ]
 }
