@@ -107,6 +107,7 @@ export class LiveCompiler {
       result = JSON.parse(raw);
     } catch (error) {
       this.#editor.release(snapshot.id);
+      this.#stale = true;   // nothing was shown for this text
       this.#onError(new Error(`the engine returned something unreadable (${error.message})`));
       return;
     }
