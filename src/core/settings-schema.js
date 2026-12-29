@@ -3,16 +3,78 @@
  *
  * { key, type, default, label, description, category, section, ... }
  *   type 'boolean' | 'number' (min, max, step, unit, integer) | 'select' (options)
- *        | 'string' | 'text' (multi-line; `language` for the editor) | 'color'
- *        | 'object' (a table of "key": value pairs, edited as JSON)
+ *        | 'string' | 'text' (multi-line; `language` for the editor)
+ *        | 'color' (#1a2b3c, or empty for "the theme's own")
+ *        | 'object' (a table of "name": "value" pairs; `columns` names the two)
+ *
+ *   check(value)  what is wrong with a value of the right type ('' if nothing)
+ *   asks(value, previous)
+ *                 why a file or pasted text may not make this change without the person
+ *                 being asked ('' if it may): the setting decides what the page loads
+ *   control       a control of its own in the dialog, where the type's would not do
+ *   window        the setting describes this window, and is not taken from other tabs
+ *
+ * Categories and their sections appear in the dialog in the order they first
+ * appear here.
  */
 
-import { DEFAULT_SHORTCUTS } from '../editor/shortcut-defaults.js';
-import { DEFAULT_PYODIDE_URL } from '../engine/client.js';
+import {
+  AUTO, COLOR_TOKENS, DEFAULT_DARK, DEFAULT_LIGHT, DEFAULT_THEME, THEMES, accentProblem, colorProblem, colorTableProblem,
+} from '../app/themes.js';
+import { DEFAULT_SHORTCUTS, shortcutProblem } from '../editor/shortcut-defaults.js';
+import { DEFAULT_PYODIDE_URL, runtimeUrlProblem } from '../engine/client.js';
 
 const choice = (value, label) => ({ value, label });
+const themeChoices = (wanted) => THEMES.filter(wanted).map((theme) => choice(theme.id, theme.name));
 
 export const SCHEMA = [
+  /* ── Appearance ─────────────────────────────────────────── */
+  {
+    key: 'appearance.theme', type: 'select', default: DEFAULT_THEME, control: 'themes',
+    options: [...themeChoices(() => true), choice(AUTO, 'Match the system')],
+    label: 'Theme', description: 'The colours of the whole application: the interface, the source and the note.', category: 'Appearance', section: 'Theme',
+  },
+  {
+    key: 'appearance.themeLight', type: 'select', default: DEFAULT_LIGHT, options: themeChoices((theme) => !theme.dark),
+    label: 'By day', description: 'With “Match the system”: the theme while the system is light.', category: 'Appearance', section: 'Theme',
+  },
+  {
+    key: 'appearance.themeDark', type: 'select', default: DEFAULT_DARK, options: themeChoices((theme) => theme.dark),
+    label: 'By night', description: 'With “Match the system”: the theme while the system is dark.', category: 'Appearance', section: 'Theme',
+  },
+  {
+    key: 'appearance.pattern', type: 'select', default: 'theme',
+    options: [choice('theme', 'As the theme has it'), choice('squares', 'Squares'), choice('dots', 'Dots'), choice('none', 'Plain')],
+    label: 'Paper', description: 'What is drawn behind the note.', category: 'Appearance', section: 'Theme',
+  },
+  {
+    key: 'appearance.accent', type: 'color', default: '', token: 'accent', check: accentProblem,
+    label: 'Accent colour', description: 'Replaces the accent of whichever theme is chosen: the cursor, what is selected, the headings’ numbers. Empty leaves the theme its own.',
+    category: 'Appearance', section: 'Colours',
+  },
+  {
+    key: 'appearance.colors', type: 'object', default: {}, control: 'colors', columns: ['Colour', 'Value'],
+    names: COLOR_TOKENS, check: colorTableProblem, rowRefused: colorProblem,
+    label: 'Single colours', description: 'Any colour of the theme, replaced by one of your own. They stay when the theme changes.',
+    category: 'Appearance', section: 'Colours',
+  },
+  {
+    key: 'appearance.uiFontSize', type: 'number', default: 13, min: 11, max: 18, step: 0.5, unit: 'px',
+    label: 'Interface text size', description: 'Size of the text of menus, lists and this dialog. The source and the note have sizes of their own.',
+    category: 'Appearance', section: 'Interface',
+  },
+  {
+    key: 'appearance.uiFont', type: 'string', default: '',
+    label: 'Interface font', description: 'A CSS font list for the interface. Empty uses the system’s.',
+    placeholder: 'Inter, system-ui, sans-serif', category: 'Appearance', section: 'Interface',
+  },
+  {
+    key: 'appearance.motion', type: 'select', default: 'system',
+    options: [choice('system', 'As the system asks'), choice('reduced', 'Keep still')],
+    label: 'Motion', description: 'Panels slide and fade into place. “Keep still” shows them at once, as a system set to reduce motion does.',
+    category: 'Appearance', section: 'Interface',
+  },
+
   /* ── Editor ─────────────────────────────────────────────── */
   {
     key: 'editor.fontSize', type: 'number', default: 14, min: 9, max: 32, step: 1, unit: 'px',
@@ -101,7 +163,7 @@ export const SCHEMA = [
     label: 'Math shortcuts', description: 'In a formula, turn -> into \\to, <= into \\le, // into a fraction, and so on, as they are typed. Backspace right afterwards gives back what you typed.', category: 'Editor', section: 'Math shortcuts',
   },
   {
-    key: 'editor.mathShortcutTable', type: 'object', default: DEFAULT_SHORTCUTS,
+    key: 'editor.mathShortcutTable', type: 'object', default: DEFAULT_SHORTCUTS, columns: ['Typed', 'Becomes'], rowProblem: shortcutProblem,
     label: 'Shortcut table', description: 'What is typed, and what it becomes. ${1} and ${2} mark where the cursor goes first and after Tab. A trigger is 2 to 8 characters without spaces, braces, backslashes, $ or %; one that starts with a letter fires only as a word of its own.', category: 'Editor', section: 'Math shortcuts',
   },
 
@@ -208,6 +270,7 @@ export const SCHEMA = [
   {
     key: 'preview.remoteImages', type: 'boolean', default: true,
     label: 'Load web images', description: 'Fetch images that \\includegraphics points to on the web.', category: 'Preview', section: 'Formulas',
+    asks: (on, was) => (on && !was ? 'A note can then fetch pictures from any server it names, and that server learns that the note was opened.' : ''),
   },
 
   /* ── Document ───────────────────────────────────────────── */
@@ -254,12 +317,12 @@ export const SCHEMA = [
 
   /* ── Layout ─────────────────────────────────────────────── */
   {
-    key: 'layout.mode', type: 'select', default: 'split',
+    key: 'layout.mode', type: 'select', default: 'split', window: true,
     options: [choice('split', 'Editor and preview'), choice('editor', 'Editor only'), choice('preview', 'Preview only')],
     label: 'Panes', description: 'Which panes are shown.', category: 'Layout', section: 'Workspace',
   },
   {
-    key: 'layout.split', type: 'number', default: 50, min: 15, max: 85, step: 1, unit: '%',
+    key: 'layout.split', type: 'number', default: 50, min: 15, max: 85, step: 1, unit: '%', window: true,
     label: 'Editor width', description: 'Share of the workspace given to the editor when both panes are shown.', category: 'Layout', section: 'Workspace',
   },
   {
@@ -268,17 +331,17 @@ export const SCHEMA = [
     label: 'Preview position', description: 'Where the preview sits relative to the editor.', category: 'Layout', section: 'Workspace',
   },
   {
-    key: 'layout.sidebar', type: 'boolean', default: true,
+    key: 'layout.sidebar', type: 'boolean', default: true, window: true,
     label: 'Show the sidebar', description: 'The notes and the outline, beside the workspace. On a narrow screen the sidebar opens over the workspace instead, and closes again by itself.',
     category: 'Layout', section: 'Sidebar',
   },
   {
-    key: 'layout.sidebarPanel', type: 'select', default: 'notes',
+    key: 'layout.sidebarPanel', type: 'select', default: 'notes', window: true,
     options: [choice('notes', 'Notes'), choice('outline', 'Outline')],
     label: 'Sidebar shows', description: 'Which panel of the sidebar is open.', category: 'Layout', section: 'Sidebar',
   },
   {
-    key: 'layout.sidebarWidth', type: 'number', default: 272, min: 200, max: 520, step: 4, unit: 'px', integer: true,
+    key: 'layout.sidebarWidth', type: 'number', default: 272, min: 200, max: 520, step: 4, unit: 'px', integer: true, window: true,
     label: 'Sidebar width', description: 'How wide the sidebar is beside the workspace.', category: 'Layout', section: 'Sidebar',
   },
 
@@ -295,15 +358,18 @@ export const SCHEMA = [
   },
   {
     key: 'notes.trashDays', type: 'number', default: 30, min: 0, max: 3650, step: 1, unit: 'days', integer: true,
-    label: 'Empty the trash after', description: 'Notes in the trash are deleted for good once they have been there this long. 0 keeps them until you empty the trash.',
+    label: 'Empty the trash after',
+    description: 'Notes in the trash are deleted for good once they have been there this long. 0 keeps them until you empty the trash. A shorter time counts for what is thrown away from then on: what is in the trash already stays as long as it was given.',
     category: 'Notes', section: 'Keeping',
   },
 
   /* ── Engine ─────────────────────────────────────────────── */
   {
-    key: 'engine.pyodideUrl', type: 'string', default: DEFAULT_PYODIDE_URL,
-    label: 'Python runtime URL', description: 'Where Pyodide is downloaded from. Change it to use a mirror or a copy you host; takes effect when the engine restarts.',
+    key: 'engine.pyodideUrl', type: 'string', default: DEFAULT_PYODIDE_URL, check: runtimeUrlProblem,
+    label: 'Python runtime URL',
+    description: 'Where Pyodide is downloaded from. Change it to use a mirror or a copy you host; takes effect when the engine restarts. What comes from this address runs in the page and can read your notes: give it only an address you trust.',
     category: 'Engine', section: 'Runtime',
+    asks: (url) => (url === DEFAULT_PYODIDE_URL ? '' : 'What is downloaded from this address runs in the page, and can read every note.'),
   },
   {
     key: 'engine.timeout', type: 'number', default: 30, min: 0, max: 600, step: 5, unit: 's', integer: true,

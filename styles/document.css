@@ -281,6 +281,27 @@ blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px sol
 .footnotes .item-label { color: var(--ink-dim); font-size: .85em; }
 .fn-back { margin-left: .25em; font-family: var(--font-ui); }
 
+/* Kept still: where the system asks for it, and with the setting appearance.motion,
+   which the preview passes on as a class (no rule of the page reaches in here). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+  .page.stale > .doc { transition: opacity 0s linear 90ms !important; }
+  .flash { animation: flash-still 1.4s step-end !important; }
+}
+.page.still, .page.still *, .page.still *::before, .page.still *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important;
+}
+/* Two things are kept where nothing moves, because neither is motion. A note that is being
+   compiled again dims only if that takes a moment: without the wait it would blink at every
+   note that is opened. And the place a jump leads to is still shown: marked for as long as it
+   would have glowed, and then not, with no fading between. */
+.page.still.stale > .doc { transition: opacity 0s linear 90ms !important; }
+.page.still .flash { animation: flash-still 1.4s step-end !important; }
+@keyframes flash-still {
+  from { background: color-mix(in srgb, var(--doc-accent) 34%, transparent); box-shadow: 0 0 0 .3em color-mix(in srgb, var(--doc-accent) 34%, transparent); }
+  to { background: transparent; box-shadow: 0 0 0 .3em transparent; }
+}
+
 @media (max-width: 640px) {
   .page { padding: 1.4rem 1.1rem 40vh; }
   .marker { left: .3rem; }

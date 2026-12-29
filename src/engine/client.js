@@ -21,6 +21,24 @@ export const SUPERSEDED = Symbol('superseded');
 
 export const DEFAULT_PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
 
+const THIS_COMPUTER = /^(?:localhost|127\.0\.0\.1|\[::1\]|[a-z0-9.-]+\.localhost)$/i;
+
+/**
+ * What is wrong with an address for the Python runtime ('' if nothing is).
+ * What comes from it is run: it is a whole address, over https, or on this
+ * computer. Not data:, blob: or anything else that is the code itself.
+ */
+export function runtimeUrlProblem(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'It has to be a whole address, such as https://example.org/pyodide/.';
+  }
+  if (url.protocol === 'https:' || (url.protocol === 'http:' && THIS_COMPUTER.test(url.hostname))) return '';
+  return 'It has to be an https:// address (http:// only for a copy on this computer, at localhost).';
+}
+
 const defaultWorker = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module', name: 'lemma-engine' });
 
 export class EngineClient {

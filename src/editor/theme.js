@@ -58,8 +58,10 @@ const theme = EditorView.theme({
   '.cm-selectionMatch': { backgroundColor: tint('--accent-2', 18) },
   '.cm-searchMatch': { backgroundColor: tint('--accent', 28), borderRadius: '2px' },
   '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: tint('--accent', 55) },
+  // The pair of brackets at the cursor: a tint and a line of the accent, the bracket itself in the
+  // colour of text. The accent on its own tint cannot be read in every theme (tests/js/themes.test.js).
   '&.cm-focused .cm-matchingBracket, .cm-matchingBracket': {
-    backgroundColor: tint('--accent', 20), color: 'var(--accent)', borderRadius: '2px',
+    backgroundColor: tint('--accent', 22), color: 'var(--text)', borderRadius: '2px', boxShadow: 'inset 0 -1px 0 var(--accent)',
   },
   '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: tint('--err', 25) },
 
@@ -92,7 +94,7 @@ const theme = EditorView.theme({
   '.cm-tooltip': {
     backgroundColor: 'var(--bg-3)', color: 'var(--text)',
     border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-s)',
-    boxShadow: 'var(--shadow)', fontFamily: 'var(--font-ui)', fontSize: '12.5px',
+    boxShadow: 'var(--shadow)', fontFamily: 'var(--font-ui)', fontSize: 'calc(var(--u) * 12.5)',
     overflow: 'hidden',
   },
   '.cm-tooltip-lint': { padding: '0' },
@@ -101,7 +103,7 @@ const theme = EditorView.theme({
   '.cm-tooltip.cm-tooltip-autocomplete': {
     overflow: 'visible',            // the explanation hangs beside the list
     '& > ul': {
-      fontFamily: 'var(--font-mono)', fontSize: '12.5px',
+      fontFamily: 'var(--font-mono)', fontSize: 'calc(var(--u) * 12.5)',
       minWidth: '17em', maxWidth: 'min(30em, 92vw)',
       maxHeight: 'min(calc(10.5 * 1.95em + 3px), 46vh)',      // ten rows and half of the next: there is more
       borderRadius: 'var(--radius-s)', padding: '3px 0', scrollbarWidth: 'thin',
@@ -123,10 +125,10 @@ const theme = EditorView.theme({
   },
   '.cm-lemma-glyph': {
     flex: 'none', width: '40px', height: '24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    fontFamily: 'var(--font-doc)', fontSize: '13px', lineHeight: '1', color: 'var(--syn-math)', overflow: 'hidden',
+    fontFamily: 'var(--font-doc)', fontSize: 'calc(var(--u) * 13)', lineHeight: '1', color: 'var(--syn-math)', overflow: 'hidden',
   },
   '.cm-lemma-formula': { display: 'inline-block', whiteSpace: 'nowrap', transformOrigin: 'center' },
-  '.cm-lemma-glyph-text': { color: 'var(--text-faint)', fontSize: '14px' },
+  '.cm-lemma-glyph-text': { color: 'var(--text-faint)', fontSize: 'calc(var(--u) * 14)' },
   '.cm-lemma-kind-section .cm-lemma-glyph-text': { color: 'var(--syn-heading)' },
   '.cm-lemma-kind-macro .cm-lemma-glyph-text, .cm-lemma-kind-define .cm-lemma-glyph-text': { color: 'var(--accent)' },
   '.cm-lemma-kind-label .cm-lemma-glyph-text, .cm-lemma-kind-cite .cm-lemma-glyph-text, .cm-lemma-kind-reference .cm-lemma-glyph-text': {
@@ -148,7 +150,7 @@ const theme = EditorView.theme({
   '.cm-tooltip-hover': { maxWidth: 'min(28em, 90vw)' },
   '.cm-lemma-info': { display: 'grid', gap: '6px', padding: '10px 12px', lineHeight: '1.45' },
   '.cm-lemma-info-formula': {
-    padding: '9px 8px', textAlign: 'center', fontSize: '16px', color: 'var(--text)',
+    padding: '9px 8px', textAlign: 'center', fontSize: 'calc(var(--u) * 16)', color: 'var(--text)',
     backgroundColor: 'var(--bg-inset)', borderRadius: 'var(--radius-s)', overflow: 'auto hidden',
   },
   '.cm-lemma-info-formula .katex-display': { margin: '0' },
@@ -159,11 +161,11 @@ const theme = EditorView.theme({
     fontStyle: 'italic', overflowWrap: 'anywhere',
   },
   '.cm-lemma-info-code': {
-    display: 'block', padding: '5px 7px', fontFamily: 'var(--font-mono)', fontSize: '12px', whiteSpace: 'pre-wrap',
+    display: 'block', padding: '5px 7px', fontFamily: 'var(--font-mono)', fontSize: 'calc(var(--u) * 12)', whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere', color: 'var(--syn-math)', backgroundColor: 'var(--bg-inset)', borderRadius: 'var(--radius-s)',
   },
   '.cm-lemma-info-doc': { color: 'var(--text-dim)' },
-  '.cm-lemma-info-meta': { color: 'var(--text-faint)', fontSize: '11px', letterSpacing: '.02em' },
+  '.cm-lemma-info-meta': { color: 'var(--text-faint)', fontSize: 'calc(var(--u) * 11)', letterSpacing: '.02em' },
 
   /* The arguments of a command that was just inserted, to be filled in. */
   '.cm-snippetField': {
@@ -179,24 +181,24 @@ const theme = EditorView.theme({
   '.cm-diagnostic-info': { borderLeftColor: 'var(--info)' },
   '.cm-diagnostic-hint': { borderLeftColor: 'var(--text-faint)' },
   '.cm-diagnostic .diag-hint': { marginTop: '3px', color: 'var(--text-dim)' },
-  '.cm-diagnostic .diag-code': { marginLeft: '.6em', color: 'var(--text-faint)', fontFamily: 'var(--font-mono)', fontSize: '11px' },
+  '.cm-diagnostic .diag-code': { marginLeft: '.6em', color: 'var(--text-faint)', fontFamily: 'var(--font-mono)', fontSize: 'calc(var(--u) * 11)' },
 
-  '.cm-panels': { backgroundColor: 'var(--bg-2)', color: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: '12.5px' },
+  '.cm-panels': { backgroundColor: 'var(--bg-2)', color: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 'calc(var(--u) * 12.5)' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
   '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--line)' },
   '.cm-panel.cm-search': { padding: '6px 30px 6px 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px' },
-  '.cm-panel.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--text-dim)', fontSize: '12px' },
+  '.cm-panel.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--text-dim)', fontSize: 'calc(var(--u) * 12)' },
   '.cm-panel.cm-search br': { flexBasis: '100%', height: '0', content: '""' },
-  '.cm-panel.cm-search [name=close]': { color: 'var(--text-dim)', cursor: 'pointer', fontSize: '18px', top: '4px', right: '8px' },
+  '.cm-panel.cm-search [name=close]': { color: 'var(--text-dim)', cursor: 'pointer', fontSize: 'calc(var(--u) * 18)', top: '4px', right: '8px' },
   '.cm-textfield': {
     backgroundColor: 'var(--bg-inset)', color: 'var(--text)', border: '1px solid var(--line)',
-    borderRadius: 'var(--radius-s)', padding: '3px 7px', fontSize: '12.5px', margin: '0',
+    borderRadius: 'var(--radius-s)', padding: '3px 7px', fontSize: 'calc(var(--u) * 12.5)', margin: '0',
   },
   '.cm-textfield:focus': { borderColor: 'var(--accent)', outline: 'none', boxShadow: 'none' },
   '.cm-button': {
     backgroundImage: 'none', backgroundColor: 'var(--bg-3)', color: 'var(--text-dim)',
     border: '1px solid var(--line)', borderRadius: 'var(--radius-s)', padding: '3px 9px',
-    fontSize: '12px', margin: '0', cursor: 'pointer', textTransform: 'none',
+    fontSize: 'calc(var(--u) * 12)', margin: '0', cursor: 'pointer', textTransform: 'none',
   },
   '.cm-button:hover': { color: 'var(--text)', borderColor: 'var(--line-strong)' },
   '.cm-button:active': { backgroundImage: 'none', backgroundColor: 'var(--bg-inset)' },

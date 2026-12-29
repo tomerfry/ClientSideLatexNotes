@@ -28,9 +28,9 @@ the way they are. The engine has [its own page](engine.md).
 | `src/editor/` | The LaTeX language for CodeMirror, pairing of `$…$` and `\(…\)`, [suggestions and reflexes](#suggestions-and-reflexes), the editor wrapper |
 | `src/preview/` | Rendering of the compiled note: block diffing, KaTeX, source ↔ preview mapping |
 | `src/notes/` | [The notes](#notes): where they are stored, the library in memory, notes as files |
-| `src/app/` | Live compilation, import and export, the commands that menus and keys run |
-| `src/ui/` | The frame around it all: top bar, sidebar, panes, splitter, status bar, and the menus, dialogs and messages |
-| `src/app.js` | Wires the above together. `src/main.js` only starts it and reports a failure to start |
+| `src/app/` | Live compilation, import and export, the commands that menus and keys run, [the themes](#themes) and how they are put on the page |
+| `src/ui/` | The frame around it all: top bar, sidebar, panes, splitter, status bar, and the menus, dialogs, messages and [the settings](#the-dialog) |
+| `src/app.js` | Wires the above together. `src/main.js` only starts it and reports a failure to start; `src/boot.js` runs before either, [for the theme](#themes) |
 
 ## The engine in a worker
 
@@ -222,13 +222,19 @@ A note is one record in the browser's IndexedDB (database `lemma`, store
 `notes`):
 
 ```
-{ id, rev, title, name, text, created, updated, pinned, trashed, untitled, conflict }
+{ id, rev, title, name, text, created, updated, pinned, trashed, keep, untitled, conflict }
 ```
 
 `title` is what the engine calls the note (its `\title`, else its first
 heading, else its first words): it follows the text and nobody types it.
 `name` is the file a note was imported from, shown until the engine has read
-the note (`untitled`). `trashed` is when the note was thrown away, or null.
+the note (`untitled`). `trashed` is when the note was thrown away, or null,
+and `keep` how many days the trash kept things at that moment. A note leaves
+the trash when it has been there longer than that *and* longer than the trash
+keeps things now: a shorter time (a new choice, settings put back to their
+defaults, a settings file from elsewhere) counts for what is thrown away from
+then on, and deletes nothing early. A note that was thrown away before `keep`
+was written down is given the time there is when it is first read.
 
 | Module | What it does |
 |---|---|
@@ -352,6 +358,7 @@ is not the key.
 | `Mod-Shift-f` | Search the notes |
 | `Mod-Shift-o` | Show the outline |
 | `Mod-\` | Show or hide the sidebar |
+| `Mod-,` | Settings |
 
 ### The sidebar
 
@@ -371,12 +378,238 @@ typesets in slices, nearest the cursor first).
 ## Settings
 
 `src/core/settings-schema.js` declares every option: key, type, default,
-limits, and the label and description a settings screen shows. The store
+limits, and the label and description the settings dialog shows. The store
 (`settings.js`) validates against it, keeps only what differs from the
 defaults in `localStorage`, and notifies watchers. Nothing else in the app
 reads `localStorage` for configuration, and nothing hard-codes a default.
 `document.*` settings are passed to the engine as its options; a test checks
 that every one of them is an option the engine reads.
+
+| Type | A valid value |
+|---|---|
+| `boolean` | on or off |
+| `number` | a number, held to `min` and `max` and rounded to whole if `integer` |
+| `select` | one of `options` |
+| `string`, `text` | text; `text` is several lines |
+| `color` | `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or empty for "the theme's own" |
+| `object` | a table of `"name": "value"` pairs: text values only, 2000 rows at most, a name of 200 characters and a value of 2000. The same rows in another order are the same table |
+
+A setting may add a `check(value)` of its own, which answers what is wrong
+with a value of the right type. `settings.problem(key, value)` gives that
+sentence to whoever wants to show it; `set()` refuses the value and keeps the
+old one. A colour is hex and nothing else on purpose: it ends up in a custom
+property of the page, and a hex colour cannot be anything but a colour.
+
+A setting may also say `asks(value, previous)`: why a change to this value
+should not be made unasked. Two do, the ones that decide what the page
+downloads: where the Python runtime comes from (`engine.pyodideUrl`, which is
+also held to `https://`, or `http://` on this computer) and whether a note
+may fetch pictures from the web (`preview.remoteImages`, when it is switched
+on). The store does not act on it: whoever types an address into its field
+has decided. It is for values that somebody else wrote, which the dialog
+takes from a file or from pasted text (below).
+
+For many values at once the store checks everything before it changes
+anything. `problems(object)` lists `[key, why]` for what cannot be set and
+`changes(object, { merge, except })` lists `[key, value, previous]` for what
+would change; `replaceOverrides` and `mergeOverrides` then do it. Replacing
+puts back to its default what the object does not name; merging leaves it.
+
+A write that the browser refuses (storage full, or closed to the page) is not
+an error to whoever set the value: it holds until the page is closed.
+`settings.kept` says whether the last write was stored, and `onKept(handler)`
+reports when that changes, so that it is said once and not at every key.
+
+### The dialog
+
+`src/ui/settings-dialog.js` draws the schema: a category is a heading, a
+section a group under it, a setting a row with its name, its explanation and
+a control chosen by its type (a switch, a number field with a slider where
+sliding can reach every value, a list of choices, a field, a text area, a
+colour well with its hex beside it, a table). Three settings have a control
+of their own, named by `control` in the schema: the theme gallery, the table
+of single colours, and tables in general. A new setting needs a line in the
+schema and nothing here.
+
+What the dialog works out from the schema without a page is in
+`src/app/settings-view.js` and tested there: the grouping, what a search
+finds (every word must be in the name, the explanation, the key, the category
+or one of the choices), how a value reads, and settings as a file.
+
+- A change applies as it is made. There is no Save button and nothing to
+  cancel: every row that differs from its default is marked, and has a button
+  that puts it back. So has each category, and the whole.
+- A number is taken when the field is left or Enter is pressed, not while it
+  is typed: on the way to `120` there is `1`, and that is a font size too.
+  What is refused is said under the row, and the field shows the value that
+  stands.
+- "Only what was changed" shows the rows that differ from the defaults, and
+  how many there are. A row that is put back while it is on screen stays
+  until the list is asked for again (the box is ticked again, a search is
+  typed): a slider that passes its default on the way would otherwise go
+  from under the pointer, and take the focus with it.
+- A category's "Defaults" puts back the rows that are in sight: under a
+  search that is what the search shows, and the button says so. Whatever is
+  put back (a row, a category, everything) can be taken back with Undo.
+- What the dialog has to say that is not about one row (what was put back,
+  what a file changed, why it was refused, that the browser would not store
+  the settings) it says in a line above its foot. Not in a toast: the dialog
+  is modal, and what is drawn behind it can neither be read for certain nor
+  reached. The line holds two live regions that are there from the start,
+  `role="status"` and, for what went wrong, `role="alert"`.
+- "As JSON" shows the same overrides as text, to read, edit or paste. Apply
+  is all or nothing: with one key that is unknown or one value that cannot
+  be, nothing changes, every such line is listed with its reason, and the
+  text stays as it was typed. Text that somebody has written in is not
+  written over when a setting changes meanwhile; a line says that it did,
+  with a button to read the settings again.
+- "Export" downloads the overrides as `lemma-settings-<date>.json`. "Import"
+  sets what the file names and nothing else: a file that holds three colours
+  changes three colours. What it could not take is named, with the reason.
+- Neither Import nor Apply changes a setting that `asks` without a question.
+  The question shows the value in full (an address is judged by reading it),
+  says why it matters, and has "leave it as it is" as the answer at hand.
+  After a no, Import takes the rest of the file; Apply applies nothing.
+- A file of settings that is dropped on the window is not made a note: it is
+  left out, with a word on where it belongs. While a dialog is open the
+  window takes no drops at all.
+- The list is a single scrolling column and the categories are places in it,
+  so a search runs over everything at once. A category's button takes the
+  keys there too: the heading gets the focus, as after a link into a page.
+
+A table is edited in place: its rows are patched, not redrawn, because a
+redraw would take the colour well away from under the pointer that is
+dragging in it, and the focus out of the field that is being typed in. (That
+is also why the order of rows is not part of a table: JavaScript lists a name
+made of digits first, wherever it was typed.) What is on screen is what was
+typed; what is set is every row that can be. A row that cannot (no name yet,
+a name that a row above it has, a colour that is not one, more than a row
+holds) stays as typed, marked, with the reason under the table, and is left
+out until it is put right. A row that is set and does nothing (a shortcut of
+one character) is marked in the same way. Nothing is dropped silently, and a
+row that waits does not hold back the others.
+
+A row of the colour table that is given another colour to replace starts
+again from what the theme has for that one: the black that was chosen for the
+background is not a colour for the text because the text was named. Colours
+are solid (`#rrggbb`), since text on a background that is half there has a
+contrast nobody can promise. The exceptions are the three that are laid over
+other things (`selection`, `grid`, `grid-major`), and those stay as thin as
+they were when another colour is chosen for them in the well.
+
+### Themes
+
+A theme is a set of values for the design tokens of `styles/tokens.css`,
+declared for `[data-theme="…"]` (Chalkboard in `tokens.css`, the rest in
+`styles/themes.css`). The root element names the theme that is on. Because
+the declarations hang on the attribute and not on the root, any element that
+names a theme is drawn in it: that is how each card of the theme gallery
+shows its own theme, whichever is on.
+
+| Theme | | Paper |
+|---|---|---|
+| Chalkboard | dark; chalk on green slate. The default | squares |
+| Blueprint | dark; white lines on drafting blue | squares |
+| Graph paper | light; an exercise book | squares |
+| Manuscript | light; brown ink on parchment | none |
+| Monokai | dark; the editor palette | none |
+| Midnight | dark; near black | dots |
+| Daylight | light; black on white | none |
+
+"Match the system" (`appearance.theme: auto`) is the theme chosen for the day
+while the system is light and the one chosen for the night while it is dark,
+and follows the system when it changes.
+
+`src/app/themes.js` says what the application has to know about a theme
+besides its colours: its name, whether it is dark (the editor and the
+browser's own controls ask), and its paper. `src/app/appearance.js` puts all
+of it on the root element:
+
+| On the root | From |
+|---|---|
+| `data-theme` | `appearance.theme`, or the system |
+| `data-pattern` | `appearance.pattern`, or the theme's paper: `squares`, `dots`, `none` |
+| `data-motion="reduced"` | `appearance.motion` |
+| `--accent`, `--accent-ink`, `--doc-accent` | `appearance.accent`, or `accent` among the single colours; the ink is black or white, whichever reads better on it, unless an ink was chosen too |
+| `--<token>` | each row of `appearance.colors` |
+| `--ui-size`, `--font-ui` | `appearance.uiFontSize`, `appearance.uiFont` |
+
+**Sizes.** `--u` is the chosen size of the interface's text over the 13 px
+the interface was drawn for, and every font size of the interface is a
+multiple of it (`calc(var(--u) * 12)`): in the stylesheets, and in what the
+editor draws around the text (`src/editor/theme.js`: the suggestions, the
+search, what a mark says). `tests/js/styles.test.js` reads them and fails on
+a size written in pixels. Three are fixed on purpose, and listed there: the
+name in the top bar and the two miniature pages inside a theme's card are
+drawn, not read.
+
+The note takes its colours from the same tokens (`--paper`, `--ink`,
+`--doc-*`), which cross into its shadow root as custom properties do, so a
+theme is the interface, the source and the note at once. On paper there is no
+theme: `styles/print.css` prints black on white.
+
+**Contrast.** `tests/js/themes.test.js` reads the two stylesheets and holds
+every theme to the same rule: text at 7 : 1 on every background it stands
+on; dim text, the accents, the state colours and every colour of the source
+at 4.5 : 1; faint text at 4.5 : 1 too, except on the raised background, where
+3.8 is accepted; the note's ink at 7 : 1 on its paper. The one exception is
+written into the test: Monokai's pink is the published `#f92672`, which
+reaches 3.3 to 4.4 : 1 on Monokai's backgrounds, and a Monokai without that
+pink would not be Monokai. A theme that is added is held to all of this
+without a line of test: the test reads the stylesheets, and fails if a theme
+is in the list but not in a stylesheet, or lacks a token the others have.
+Where text is laid on a tint of the accent (a word that was searched for, in
+the dialog; the bracket that matches, in the source) the test works out the
+tint and holds the text to 4.5 : 1 on it.
+
+An accent of one's own is one colour for every theme, so the test cannot
+vouch for it. Where it comes close to the background or to the paper of the
+theme that is on (under 3 : 1), its row says so, and sets it all the same.
+
+**Before the first paint.** The application is a module and starts after the
+page is drawn. `src/boot.js` is a small classic script that `index.html`
+loads in the head, ahead of the stylesheets: it reads the stored settings and
+puts the theme, and any single colours, on the root, so a light theme does
+not open with a dark flash. It repeats in small what `appearance.js` does; a
+test runs both on the same settings and compares. It is a file, not an inline
+script, because the page's content security policy allows no inline script.
+
+### Motion
+
+`appearance.motion: reduced` does what the system's "reduce motion" does, for
+those who want it here only. Animations are cut to nothing rather than
+removed, so that what waits for one to end still gets its turn. Transitions
+are removed: one that is merely very short still starts from the old value,
+and code that measures the page right after a change would measure what it
+was. The note has the rule again in its own stylesheet, since nothing outside
+a shadow root selects into it.
+
+Two things stay, because neither is motion. A note that is being compiled
+again dims only if that takes longer than 90 ms; the wait is kept (as a
+transition of no duration, with a delay), or the note would blink at every
+key. And the place a jump leads to is still marked: for as long as it would
+have glowed, and then not, with no fading between.
+
+### Several tabs
+
+Every tab reads the same storage. When another tab stores its settings, the
+`storage` event has this one take them (`settings.reload()`), so a theme
+chosen in one tab is the theme of all, and the tab that saves next does not
+write the old value back. A reload announces changes like any other, and
+never saves: two tabs cannot send each other round in circles.
+
+A tab only hears of changes that are made while it listens. So it listens
+from the first moment, before the notes are opened: a change that came while
+it was starting would otherwise be missed, and undone by the first thing it
+stores. And it takes what is stored whenever it comes back: into view
+(`visibilitychange`), or out of the browser's store of pages that it may show
+again (`pageshow`), where no event reached it. While the browser refuses this
+tab's own writes, what is stored is older than what is set here, and is left.
+
+Settings marked `window: true` in the schema are left out of this: the layout
+(which panes show, the split, the sidebar and its width) says how this window
+is arranged just now, and each window keeps its own. A new tab starts from
+whichever was stored last.
 
 ## Security
 
@@ -388,7 +621,11 @@ runtime is fetched by the worker. Notes are data, never code:
 * KaTeX's `trust` allows nothing but the one class the renderer itself uses,
   so `\href`, `\includegraphics`, `\htmlId` and friends produce no markup
   (`tests/js/math.test.js`);
-* images a note links to are loaded without a referrer, and can be turned off.
+* images a note links to are loaded without a referrer, and can be turned off;
+* what decides which code and which pictures are downloaded cannot be changed
+  by a settings file or by pasted text without a question that shows the
+  value (`asks` in the schema), and the address of the Python runtime has to
+  be `https://`, or on this computer.
 
 ## Third-party code
 
@@ -403,10 +640,10 @@ CDN at run time except the Python runtime.
 | Command | What it runs |
 |---|---|
 | `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

@@ -7,12 +7,17 @@
  * A note is a plain object that is never changed in place: a change puts a
  * new object under the same id.
  *
- *   { id, title, name, text, created, updated, pinned, trashed, untitled, conflict }
+ *   { id, title, name, text, created, updated, pinned, trashed, keep, untitled, conflict }
  *
  * `title` is what the engine calls the note (its \title, else its first
  * heading, else its first words): it follows the text, nobody types it.
  * `name` is the file a note was imported from, shown until the engine has
- * named it (`untitled`). `trashed` is when it was thrown away, or null.
+ * named it (`untitled`). `trashed` is when it was thrown away, or null, and
+ * `keep` for how many days the trash was keeping notes then (0: for good).
+ * That is a promise: a note leaves the trash by itself only when it has been
+ * there for as long as that, and for as long as the trash keeps notes now. So
+ * a time made shorter, by hand or by putting the settings back, deletes
+ * nothing sooner than was said when it was thrown away.
  *
  * Other tabs
  *   All tabs write to one store. A tab that writes says which notes on a
@@ -67,7 +72,7 @@ const moment = (value) => (typeof value === 'number' && Number.isFinite(value) &
 const digest = (text) => `${text.length}:${hashString(text)}`;
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const FIELDS = ['title', 'name', 'text', 'created', 'updated', 'pinned', 'trashed', 'untitled', 'conflict'];
+const FIELDS = ['title', 'name', 'text', 'created', 'updated', 'pinned', 'trashed', 'keep', 'untitled', 'conflict'];
 const sameNote = (a, b) => FIELDS.every((field) => (a[field] ?? null) === (b[field] ?? null));
 
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -160,12 +165,18 @@ export class Library {
     }
     const recovered = this.#recover();
     const days = this.#trashDays();
-    if (days > 0) {
-      const limit = this.#now() - days * DAY;
-      for (const note of [...this.#notes.values()]) {
-        if (note.trashed && note.trashed < limit) this.#forget(note.id);
-      }
+    const now = this.#now();
+    const promises = [];
+    for (const note of [...this.#notes.values()]) {
+      if (!note.trashed) continue;
+      // What it was promised when it was thrown away. A note from before promises were written
+      // down is promised now what the trash keeps now, so that it too is safe from then on.
+      const written = typeof note.keep === 'number' && note.keep >= 0;
+      const promised = written ? note.keep : days;
+      if (days > 0 && promised > 0 && note.trashed < now - Math.max(days, promised) * DAY) this.#forget(note.id);
+      else if (!written) promises.push({ ...note, keep: days });
     }
+    if (promises.length > 0) this.#put(promises, ['keep']);
     this.#stopListening = this.#channel?.listen((message) => this.#heard(message)) ?? (() => {});
     if (this.pending) await this.flush();
     else this.#clearJournal();          // all of it was stored already
@@ -326,12 +337,12 @@ export class Library {
 
   trash(id) {
     const note = this.#notes.get(id);
-    if (note && !note.trashed) this.#put([{ ...note, trashed: this.#now(), pinned: false }], ['trashed', 'pinned']);
+    if (note && !note.trashed) this.#put([{ ...note, trashed: this.#now(), keep: this.#trashDays(), pinned: false }], ['trashed', 'keep', 'pinned']);
   }
 
   restore(id) {
     const note = this.#notes.get(id);
-    if (note?.trashed) this.#put([{ ...note, trashed: null }], ['trashed']);
+    if (note?.trashed) this.#put([{ ...note, trashed: null, keep: null }], ['trashed', 'keep']);
   }
 
   /** Delete a note for good. */
@@ -374,6 +385,7 @@ export class Library {
       }
       known.add(given.text);
       const now = this.#now();
+      const trashed = moment(given.trashed);
       const free = typeof given.id === 'string' && ID.test(given.id) && !this.#notes.has(given.id)
         && !added.some((note) => note.id === given.id);
       added.push({
@@ -384,7 +396,8 @@ export class Library {
         created: moment(given.created) ?? moment(given.updated) ?? now,
         updated: moment(given.updated) ?? now,
         pinned: given.pinned === true,
-        trashed: moment(given.trashed),
+        trashed,
+        ...(trashed === null ? {} : { keep: this.#trashDays() }),
         untitled: true,
       });
     }

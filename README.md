@@ -23,7 +23,8 @@ the jsDelivr CDN).
 | ✅ | Editor with live preview: Pyodide in a worker, KaTeX math, problems marked as you type, preview ↔ source ([how it works](docs/frontend.md)) |
 | ✅ | Context-aware autocomplete: commands with their symbols, environments, labels, the note's own macros; arguments as places to fill in, also one template inside another; environments that close themselves ([how it works](docs/frontend.md#suggestions-and-reflexes)) |
 | ✅ | Notes library: kept in the browser, search, trash, an outline, `.tex` and zip import / export, print; safe with two tabs open ([how it works](docs/frontend.md#notes)) |
-| ⬜ | Math themes and a setting for everything |
+| ✅ | Math themes (chalkboard, blueprint, graph paper, manuscript, Monokai, midnight, daylight, or the system's day and night) and a setting for everything: searchable, with every colour, font and behaviour changeable, as JSON, and as a file to carry to another browser ([how it works](docs/frontend.md#settings)) |
+| ⬜ | Keys you can rebind, and a command palette |
 | ⬜ | Interactive lessons |
 
 ## Architecture
@@ -36,9 +37,10 @@ src/                browser code - plain ES modules, no framework, no bundler (d
   editor/           LaTeX language, pairing, suggestions and reflexes, the CodeMirror wrapper
   preview/          rendering the compiled note: block diffing, KaTeX, source mapping
   notes/            the notes: storage, the library in memory, notes as files
-  app/              live compilation, import / export, commands
-  ui/               application frame and widgets
-styles/             design tokens (themes are sets of token values), layout,
+  app/              live compilation, import / export, commands, themes
+  ui/               application frame and widgets, the settings dialog
+  boot.js           puts the chosen theme on the page before it is drawn
+styles/             design tokens, the themes (sets of token values), layout,
                     and document.css: the stylesheet of the typeset note
 python/texnotes/    the engine - pure standard-library Python (docs/engine.md)
 python/manifest.json  files the browser downloads into Pyodide's filesystem

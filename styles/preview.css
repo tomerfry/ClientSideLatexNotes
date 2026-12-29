@@ -4,12 +4,21 @@
 .preview-scroll {
   flex: 1 1 auto; min-height: 0; overflow: auto; outline: none;
   overflow-anchor: auto;
-  /* squared paper, faint enough to read on */
+  background-attachment: local;
+}
+/* The paper behind the note (appearance.pattern): faint enough to read on. Squared
+   paper has a stronger line every fifth square where the theme gives it a colour. */
+[data-pattern="squares"] .preview-scroll {
   background-image:
+    linear-gradient(var(--grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
     linear-gradient(var(--grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 26px 26px;
-  background-attachment: local;
+  background-size: 130px 130px, 130px 130px, 26px 26px, 26px 26px;
+}
+[data-pattern="dots"] .preview-scroll {
+  background-image: radial-gradient(circle, var(--grid) 1.2px, transparent 1.7px);
+  background-size: 22px 22px;
 }
 .preview-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
 .preview-host { display: block; min-height: 100%; }
@@ -20,10 +29,10 @@
   padding: 2rem; text-align: center;
   background: color-mix(in srgb, var(--paper) 90%, transparent);
 }
-.notice-title { font: italic 400 1.55rem/1.2 var(--font-doc); color: var(--ink); }
-.notice-text { max-width: 31rem; color: var(--ink-dim); font-size: 13.5px; }
+.notice-title { font: italic 400 calc(var(--u) * 24.8)/1.2 var(--font-doc); color: var(--ink); }
+.notice-text { max-width: 31rem; color: var(--ink-dim); font-size: calc(var(--u) * 13.5); }
 .preview-notice[data-tone="error"] .notice-title { color: var(--err); }
-.notice-spinner { display: flex; gap: 1rem; font: 2.3rem/1 var(--font-doc); color: var(--accent); }
+.notice-spinner { display: flex; gap: 1rem; font: calc(var(--u) * 36.8)/1 var(--font-doc); color: var(--accent); }
 .notice-spinner span { animation: notice-bob 1.25s var(--ease) infinite; }
 .notice-spinner span:nth-child(2) { animation-delay: .16s; }
 .notice-spinner span:nth-child(3) { animation-delay: .32s; }

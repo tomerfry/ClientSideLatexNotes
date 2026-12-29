@@ -90,7 +90,7 @@ function diagnosticNode(diagnostic) {
  * an editor without suggestions.
  */
 export function createEditor({
-  parent, text = '', settings, keys: extraKeys = [], completion = null, onChange = () => {}, onCursor = () => {},
+  parent, text = '', settings, keys: extraKeys = [], completion = null, dark: startsDark = true, onChange = () => {}, onCursor = () => {},
 }) {
   const compartments = Object.fromEntries(Object.keys(OPTIONS).map((key) => [key, new Compartment()]));
   const combined = COMBINED.map((piece) => ({ ...piece, compartment: new Compartment() }));
@@ -98,7 +98,7 @@ export function createEditor({
   const keys = new Compartment();
   const dark = new Compartment();
   let keymapExtension = [];
-  let isDark = true;
+  let isDark = Boolean(startsDark);
 
   /* Changes made since each snapshot that is still in use. */
   const tracked = new Map();
@@ -291,7 +291,9 @@ export function createEditor({
       if (focus) view.focus();
     },
 
+    /** Whether the theme is a dark one: the editor's own parts (its panels, its scrollbars) follow. */
     setDark(value) {
+      if (Boolean(value) === isDark) return;
       isDark = Boolean(value);
       view.dispatch({ effects: dark.reconfigure(EditorView.darkTheme.of(isDark)) });
     },

@@ -176,6 +176,79 @@ test('the trash keeps notes until it is emptied, or until they are old', async (
   assert.deepEqual(await stored(store), []);
 });
 
+test('a shorter time in the trash counts from then on: what is in it stays as long as it was given', async () => {
+  const DAY = 86_400_000;
+  const w = world();
+  const store = new MemoryStore();
+  let days = 0;
+  const open = async () => (await library({ store, world: w, trashDays: () => days })).lib;
+  const inTrash = async () => texts((await open()).trashed()).sort();
+
+  let lib = await open();
+  lib.trash(lib.create({ text: 'for good' }).id);           // while the trash was never emptied by itself
+  days = 365;
+  lib.trash(lib.create({ text: 'a year' }).id);
+  await lib.flush();
+  assert.deepEqual((await stored(store)).map((note) => [note.text, note.keep]).sort(), [['a year', 365], ['for good', 0]]);
+
+  // The settings are put back to what they were at first, or a file brings a shorter time: thirty days.
+  days = 30;
+  w.advance(100 * DAY);
+  assert.deepEqual(await inTrash(), ['a year', 'for good'], 'nothing goes sooner than was said when it was thrown away');
+  lib = await open();
+  lib.trash(lib.create({ text: 'a month' }).id);            // what is thrown away now is given thirty days
+  await lib.flush();
+  w.advance(31 * DAY);
+  assert.deepEqual(await inTrash(), ['a year', 'for good']);
+  w.advance(300 * DAY);
+  assert.deepEqual(await inTrash(), ['for good'], 'the year is over');
+  assert.deepEqual(texts(await stored(store)), ['for good']);
+
+  // A longer time counts for everything in the trash, and so does "never".
+  lib = await open();
+  lib.trash(lib.create({ text: 'thirty days, then more' }).id);
+  await lib.flush();
+  days = 90;
+  w.advance(60 * DAY);
+  assert.deepEqual(await inTrash(), ['for good', 'thirty days, then more']);
+  days = 0;
+  w.advance(4000 * DAY);
+  assert.deepEqual(await inTrash(), ['for good', 'thirty days, then more']);
+  days = 90;
+  assert.deepEqual(await inTrash(), ['for good']);
+
+  // Taken out of the trash, a note is promised nothing; thrown away again, what the trash keeps then.
+  days = 7;
+  lib = await open();
+  const [note] = lib.trashed();
+  lib.restore(note.id);
+  assert.equal(lib.get(note.id).keep, null);
+  lib.trash(note.id);
+  assert.equal(lib.get(note.id).keep, 7);
+  await lib.flush();
+  w.advance(8 * DAY);
+  assert.deepEqual(await inTrash(), []);
+
+  // A note that came in already thrown away is given what the trash keeps when it comes in. One that
+  // was thrown away before any of this was written down is given, the first time it is read, what
+  // the trash keeps then: from that moment it is as safe as the others.
+  days = 20;
+  lib = await open();
+  lib.add([{ text: 'came in thrown away', trashed: w.now() - 15 * DAY }]);
+  await lib.flush();
+  await store.write({ put: [{ id: 'old-1', title: '', name: '', text: 'from before', created: 1, updated: 1, pinned: false, trashed: w.now() - 15 * DAY }] });
+  assert.deepEqual((await stored(store)).map((record) => [record.text, record.keep]).sort(), [['came in thrown away', 20], ['from before', undefined]]);
+  assert.deepEqual(await inTrash(), ['came in thrown away', 'from before']);
+  assert.deepEqual((await stored(store)).map((record) => record.keep), [20, 20], 'written down, and stored');
+  days = 10;
+  assert.deepEqual(await inTrash(), ['came in thrown away', 'from before'], 'fifteen days in a trash that kept twenty');
+  w.advance(6 * DAY);
+  assert.deepEqual(await inTrash(), []);
+  // Unless it is over already by the time there is when it is first read.
+  await store.write({ put: [{ id: 'old-2', title: '', name: '', text: 'long gone', created: 1, updated: 1, pinned: false, trashed: w.now() - 11 * DAY }] });
+  assert.deepEqual(await inTrash(), []);
+});
+
 test('a copy is a note of its own', async () => {
   const { lib } = await library();
   const note = lib.create({ text: 'body', title: 'Title', name: 'file' });
