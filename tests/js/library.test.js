@@ -1295,3 +1295,20 @@ test('records that are not notes are left alone', async () => {
   assert.deepEqual(lib.list().map((note) => note.id), ['ok']);
   assert.equal((await store.all()).length, 3, 'and not deleted either');
 });
+
+test('search reads Hebrew with or without its points', async () => {
+  const { lib } = await library();
+  lib.create({ title: 'רציפות במידה שווה', text: 'כל פונקציה רציפה בקטע סגור.\nEvery such function is bounded.' });
+  lib.create({ title: 'Psalms', text: 'In the beginning: \u05d1\u05b0\u05bc\u05e8\u05b5\u05d0\u05e9\u05b4\u05c1\u05d9\u05ea \u05d1\u05b8\u05bc\u05e8\u05b8\u05d0' });
+  lib.create({ title: 'Other', text: 'nothing' });
+
+  assert.deepEqual(lib.search('רציפות').map(({ note }) => note.title), ['רציפות במידה שווה']);
+  assert.deepEqual(lib.search('פונקציה סגור').map(({ note }) => note.title), ['רציפות במידה שווה']);
+  assert.deepEqual(lib.search('סגור')[0].snippet, { before: 'כל פונקציה רציפה בקטע ', match: 'סגור', after: '.' });
+  // Written with points, asked for without, and the other way round.
+  assert.deepEqual(lib.search('בראשית').map(({ note }) => note.title), ['Psalms']);
+  assert.deepEqual(lib.search('\u05d1\u05b8\u05bc\u05e8\u05b8\u05d0').map(({ note }) => note.title), ['Psalms']);
+  assert.deepEqual(lib.search('ר\u05b0ציפות').map(({ note }) => note.title), ['רציפות במידה שווה']);
+  // The points are in the text and not in what was searched: no line is shown rather than a wrong one.
+  assert.equal(lib.search('בראשית')[0].snippet, null);
+});

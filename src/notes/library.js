@@ -82,6 +82,11 @@ const ORDER = {
   title: (a, b) => COLLATOR.compare(nameOf(a), nameOf(b)) || b.updated - a.updated,
 };
 
+/* What a search does not tell apart: capitals, and the points of Hebrew and Arabic, which
+   most people leave out when they type: a note that says \u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd is found by \u05e9\u05dc\u05d5\u05dd. */
+const POINTS = /[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u064b-\u065f\u0670]/g;
+const foldText = (text) => text.toLowerCase().replace(POINTS, '');
+
 /** The line around the first of `words` in a note's text: `{ before, match, after }`. */
 function snippetOf(text, folded, words) {
   let at = -1;
@@ -271,7 +276,7 @@ export class Library {
    * is the line of the text that has the first word, or null.
    */
   search(query, options = {}) {
-    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+    const words = foldText(String(query)).split(/\s+/).filter(Boolean);
     const notes = this.list(options);
     if (words.length === 0) return notes.map((note) => ({ note, snippet: null }));
     const found = [];
@@ -293,7 +298,7 @@ export class Library {
   #fold(note) {
     let folded = this.#folded.get(note);
     if (!folded) {
-      folded = { name: nameOf(note).toLowerCase(), text: note.text.toLowerCase() };
+      folded = { name: foldText(nameOf(note)), text: foldText(note.text) };
       this.#folded.set(note, folded);
     }
     return folded;

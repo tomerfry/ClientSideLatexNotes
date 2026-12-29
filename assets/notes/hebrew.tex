@@ -1,0 +1,78 @@
+% A note in Hebrew. Nothing in it asks for Hebrew: a note is in the language most
+% of its words are in, and each paragraph is written from the side its words are.
+\title{רציפות במידה שווה}
+\author{Lemma}
+\date{\today}
+\maketitle
+
+\tableofcontents
+
+\section{הגדרה}
+
+תהי $f \colon I \to \mathbb{R}$ פונקציה המוגדרת בקטע $I$. נזכיר ש-$f$ \emph{רציפה} בנקודה
+$x_0 \in I$ אם לכל $\varepsilon > 0$ קיים $\delta > 0$ כך ש-$|f(x) - f(x_0)| < \varepsilon$
+לכל $x \in I$ המקיים $|x - x_0| < \delta$.
+
+\begin{definition}[רציפות במידה שווה]\label{def:uniform}
+הפונקציה $f$ \emph{רציפה במידה שווה} ב-$I$ אם לכל $\varepsilon > 0$ קיים $\delta > 0$ כך שלכל
+$x, y \in I$:
+\[
+  |x - y| < \delta \quad\Longrightarrow\quad |f(x) - f(y)| < \varepsilon .
+\]
+\end{definition}
+
+ההבדל בין שתי ההגדרות הוא בסדר הכמתים: ב\cref{def:uniform} המספר $\delta$ תלוי
+ב-$\varepsilon$ בלבד, ולא בנקודה.
+
+\section{המשפט}
+
+\begin{theorem}[קנטור]\label{thm:cantor}
+כל פונקציה רציפה בקטע סגור וחסום $[a,b]$ רציפה בו במידה שווה.
+\end{theorem}
+
+\begin{proof}
+נניח בשלילה שלא. אז קיים $\varepsilon > 0$, ולכל $n$ קיימות נקודות $x_n, y_n \in [a,b]$ כך ש-
+\begin{equation}\label{eq:contra}
+  |x_n - y_n| < \frac{1}{n} \qquad \text{אבל} \qquad |f(x_n) - f(y_n)| \ge \varepsilon .
+\end{equation}
+לפי משפט בולצאנו--ויירשטראס יש לסדרה $(x_n)$ תת-סדרה $x_{n_k} \to c \in [a,b]$, ולכן גם
+$y_{n_k} \to c$. מרציפות $f$ בנקודה $c$ נקבל $f(x_{n_k}) - f(y_{n_k}) \to 0$, בסתירה
+ל-\eqref{eq:contra}.
+\end{proof}
+
+\begin{remark}
+הדרישה שהקטע סגור הכרחית: הפונקציה $f(x) = 1/x$ רציפה ב-$(0,1]$ אך לא במידה שווה.
+\end{remark}
+
+\section{דוגמאות}
+
+\begin{enumerate}
+  \item הפונקציה $f(x) = x^2$ רציפה במידה שווה ב-$[0,1]$, לפי \cref{thm:cantor}.
+  \item היא \emph{אינה} רציפה במידה שווה ב-$\mathbb{R}$:
+  \begin{enumerate}
+    \item ניקח $x_n = n$ ו-$y_n = n + \frac{1}{n}$;
+    \item אז $|x_n - y_n| \to 0$, אבל $|f(x_n) - f(y_n)| \ge 2$.
+  \end{enumerate}
+  \item כל פונקציה ליפשיצית (\L{Lipschitz}) רציפה במידה שווה.
+\end{enumerate}
+
+\begin{center}
+\begin{tabular}{lcc}
+  \toprule
+  פונקציה & תחום & רציפה במידה שווה \\
+  \midrule
+  $x^2$ & $[0,1]$ & כן \\
+  $x^2$ & $\mathbb{R}$ & לא \\
+  $\sqrt{x}$ & $[0,\infty)$ & כן \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section{English, in the same note}
+
+A paragraph in English is set from the left, and so is the heading above it: each
+block follows its own words. A Hebrew term such as רציפות במידה שווה can stand in an
+English sentence, and so can \texthebrew{משפט שלם בעברית}.
+
+כדי שהפתק כולו ייכתב בשפה אחת, יהיו מילותיו אשר יהיו, אפשר לומר זאת במפורש:
+\verb|\usepackage[hebrew]{babel}| בראש הפתק, או בהגדרות.
