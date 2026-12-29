@@ -12,6 +12,7 @@
 import { Emitter } from './events.js';
 
 const MAX_TEXT = 100_000;
+const DECIMAL = /^[-+]?(?:\d+\.?\d*|\.\d+)$/;      // what a number typed into a field looks like
 
 /** Turn `value` into something valid for `def`, or return undefined if it cannot be. */
 export function coerce(def, value) {
@@ -21,8 +22,11 @@ export function coerce(def, value) {
       if (value === 'true' || value === 'false') return value === 'true';
       return undefined;
     case 'number': {
-      if (value === '' || value === null || typeof value === 'boolean') return undefined;
-      let number = Number(value);
+      // A number, or one written out. Number() alone reads [], " " and "0x10" as numbers too.
+      let number;
+      if (typeof value === 'number') number = value;
+      else if (typeof value === 'string' && DECIMAL.test(value.trim())) number = Number(value);
+      else return undefined;
       if (!Number.isFinite(number)) return undefined;
       if (def.integer) number = Math.round(number);
       if (def.min !== undefined) number = Math.max(def.min, number);
@@ -110,11 +114,18 @@ export class Settings {
     return Object.fromEntries([...this.#values.entries()].sort(([a], [b]) => a.localeCompare(b)));
   }
 
-  /** Replace all overrides at once (import, JSON editor). Returns the keys that were rejected. */
+  /**
+   * Replace all overrides at once (import, JSON editor). Returns the keys
+   * that were rejected. Anything but an object of `key: value` is not a set
+   * of settings at all: that throws, and nothing changes.
+   */
   replaceOverrides(object) {
+    if (object === null || typeof object !== 'object' || Array.isArray(object)) {
+      throw new TypeError('settings must be an object of "key": value pairs');
+    }
     const rejected = [];
     const next = new Map();
-    for (const [key, value] of Object.entries(object || {})) {
+    for (const [key, value] of Object.entries(object)) {
       const def = this.#defs.get(key);
       const valid = def ? coerce(def, value) : undefined;
       if (valid === undefined) rejected.push(key);

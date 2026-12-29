@@ -55,6 +55,24 @@ test('coerce rejects what cannot be a value', () => {
   assert.equal(coerce({ type: 'mystery' }, 5), undefined);
 });
 
+test('a number is a number, or one written out in digits', () => {
+  // Number() would make 0 of [] and " ", 16 of "0x10" and 5 of [5]: none of them is what anyone typed as a size.
+  const size = { type: 'number', min: 8, max: 32 };
+  for (const value of [[], [5], {}, ' ', ' \t ', '0x10', '1e3', '12px', 'NaN', '--1', '.', '+', NaN, -Infinity, () => 12, undefined]) {
+    assert.equal(coerce(size, value), undefined, String(JSON.stringify(value) ?? value));
+  }
+  assert.equal(coerce(size, '11'), 11);
+  assert.equal(coerce(size, ' 11 '), 11);
+  assert.equal(coerce(size, '+12.5'), 12.5);
+  assert.equal(coerce(size, '.5'), 8);
+  assert.equal(coerce(size, '31.'), 31);
+  assert.equal(coerce({ type: 'number' }, '-3'), -3);
+  const settings = new Settings({ schema });
+  assert.equal(settings.set('a.size', []), false);
+  assert.equal(settings.set('a.size', ' '), false);
+  assert.deepEqual(settings.overrides(), {});
+});
+
 test('only overrides are stored, and they survive a reload', () => {
   const storage = new MemoryStorage();
   const first = new Settings({ schema, storage });
@@ -115,6 +133,18 @@ test('replaceOverrides swaps everything and reports what it refused', () => {
   assert.deepEqual(seen, [['a.size', 14], ['a.count', 5]]);
   settings.resetAll();
   assert.deepEqual(settings.overrides(), {});
+});
+
+test('replaceOverrides refuses what is not a set of settings, and keeps what there is', () => {
+  const settings = new Settings({ schema });
+  settings.set('a.size', 20);
+  const seen = [];
+  settings.onChange((key) => seen.push(key));
+  for (const value of [null, undefined, 'a.size', 5, true, [], [['a.size', 12]]]) {
+    assert.throws(() => settings.replaceOverrides(value), TypeError, String(JSON.stringify(value)));
+  }
+  assert.deepEqual(settings.overrides(), { 'a.size': 20 });
+  assert.deepEqual(seen, []);
 });
 
 test('a schema with a bad default or a duplicate key is refused', () => {
