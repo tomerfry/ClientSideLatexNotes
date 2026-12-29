@@ -203,6 +203,24 @@ custom properties and inherit through the shadow boundary, so themes reach it.
   expansion and counts the tokens: 20 000 per formula, then the formula fails
   with a message. `maxSize` bounds sizes, not places: `\hspace{-99em}` still
   moves a formula, though never out of the preview pane.
+* **A formula keeps what is written against it.** TeX ends a line at a space
+  and nowhere else near a formula. A browser would end one on either side of
+  a typeset formula, which is a box to it, whatever stands there: the full
+  stop of `$x$.` could begin the next line, and a tie (`for~$x$`) did not
+  hold. `glue.js` therefore puts a formula and what is written against it
+  with no space between (a full stop, a bracket, `-th`, the word before a
+  tie, another formula) into one element that does not break, `.tex-word`.
+  Where the words themselves may part is a space, or any character of a
+  script written without spaces, so a Chinese sentence is not made one word.
+  Inside `.tex-word` the formula would not break either, where KaTeX lets a
+  long one break after a relation or an operator: those places are marked
+  again with `<wbr>`, once the formula is typeset; the stylesheet gives each
+  `white-space: normal`, as the HTML standard's own does for a `wbr` in a
+  `nobr`, since a browser may ask that of a `<wbr>`. Nothing is done inside
+  `\mbox{...}` or the label of an item, which are one line already. The
+  words a lesson says (`lessons/rich.js`) keep their formulas the same way.
+  Measured on one sentence at 561 widths, the full stop began a line at 14
+  of them before, and at none now; only Chromium was tried.
 * **Preview → source.** A double click (configurable) finds the block, then
   the formula or the word that was clicked, and moves the editor there.
   **Source → preview.** The block the cursor is in is marked and kept in view.

@@ -15,6 +15,7 @@
  */
 
 import { h } from '../core/dom.js';
+import { breakable, keepTogether } from './glue.js';
 import { MathRenderer } from './math.js';
 import { blockIndexAt, formulaRange, locateWord, planUpdate, wordAt } from './plan.js';
 
@@ -297,6 +298,8 @@ export class Preview {
         offset: 'o' in node.dataset ? Number(node.dataset.o) || 0 : null, error: null, unknown: [],
       });
     }
+    // "$x$." is one word: no line ends between a formula and what is written against it.
+    keepTogether(element);
     if (!this.#settings.get('preview.remoteImages')) {
       for (const image of element.querySelectorAll('img.graphic')) {
         image.replaceWith(h('span', { class: 'graphic-blocked', title: image.getAttribute('src') }, 'image not loaded: web images are turned off'));
@@ -333,6 +336,7 @@ export class Preview {
     node.classList.add('tex-done');
     if (!error) {
       node.innerHTML = html;
+      if (!display) breakable(node);
       return;
     }
     node.classList.add('tex-failed');
