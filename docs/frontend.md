@@ -28,6 +28,7 @@ the way they are. The engine has [its own page](engine.md).
 | `src/editor/` | The LaTeX language for CodeMirror, pairing of `$…$` and `\(…\)`, [suggestions and reflexes](#suggestions-and-reflexes), the editor wrapper |
 | `src/preview/` | Rendering of the compiled note: block diffing, KaTeX, source ↔ preview mapping |
 | `src/notes/` | [The notes](#notes): where they are stored, the library in memory, notes as files |
+| `src/lessons/` | [The lessons](#lessons): the course, what is solved, what a lesson asks as a list to show, examples that can be changed |
 | `src/app/` | Live compilation, import and export, [the commands](#commands-keys-and-the-palette) that menus, keys and the palette run, the table of keys, what the palette lists, [the themes](#themes) and how they are put on the page |
 | `src/ui/` | The frame around it all: top bar, sidebar, panes, splitter, status bar, and the menus, dialogs, messages, [the palette](#the-palette) and [the settings](#the-dialog) |
 | `src/app.js` | Wires the above together. `src/main.js` only starts it and reports a failure to start; `src/boot.js` runs before either, [for the theme](#themes) |
@@ -722,6 +723,99 @@ opened it closes it, and the focus is back where it was before the chosen
 command runs. It is as high as the window allows below its top margin, so
 its foot is on the screen in a low window too.
 
+## Lessons
+
+What a lesson is, and how one is written, is on [the lessons' page](lessons.md).
+This is how they sit in the application.
+
+**Two places.** The notes and the lessons are two places of one application
+(`data-place` on its root). The lessons have addresses, `#/lessons` for the
+map and `#/lesson/<id>` for a lesson, so Back leads out the way one came and a
+link opens a lesson. The note that was open stays open behind them: its
+editor, its page and where both were scrolled are as they were on the way
+back. A lesson that is left for the notes stays as it is, too: the text with
+what Undo knows of it, the cursor, the hints that were given, an example that
+was being tried. One that was still opening goes on opening behind the notes,
+and is the one to come back to. What belongs to a note (its panes, its menu, the switch between them,
+its place in the status bar) is put away in the lessons; the commands that
+act on a note are not offered there, and their keys do nothing rather than
+fall through to the browser.
+
+**Made when first needed.** `createLessonRoom` builds an empty frame. The
+course (`lessons/index.json` and the files it names) is fetched the first
+time the lessons are shown or the palette lists them. The map needs nothing
+more than that: what a lesson is called is read from the first lines of its
+file, so the map is there before Python is. The engine reads the lessons
+(`read_lessons`) when the first one is opened, and the room's editor and
+pages are made then. A visit that never opens the lessons pays for none of
+it.
+
+**The same parts.** The room's editor is `createEditor` and its two pages are
+`Preview`, as the notes have them, so every setting of the editor, the
+suggestions, the theme, the keys and the page counts there, and so do Vim and
+Emacs. The text of the lesson is a `Preview` made as an *aside*: it follows
+no cursor and offers no jump to a source that is not there. `LiveCompiler`
+takes what is asked of the engine as an option; in the room it asks
+`compile_lesson` under a key of its own, so a lesson being checked and a
+note being compiled do not replace each other in the queue.
+
+**What a lesson asks means the same for everybody.** A lesson is compiled
+with every `document.*` setting as Lemma comes with it (`lessonOptions`),
+and the editor's suggestions there know no shared preamble: a command that a
+lesson asks to define is not already defined by somebody's settings.
+
+**Examples that can be changed.** `liveDemos` goes over the `.env-demo`
+blocks of the lesson's page and puts a field over the typed half. A change is
+compiled by itself with `compile_aside` (under a key of that example: a text
+that is still waiting is replaced by a later one) and its blocks are built by
+`Preview#fill` with a math renderer of their own, so the definitions of an
+example never reach the page around it. The page is diffed block by block; a
+block that is drawn again gets its field again, with what was typed in it.
+
+**What is kept.** `createProgress` keeps what is solved, the drafts and the
+lesson last open under `lemma.lessons`. Before writing it reads what is
+stored and writes both: what another tab solved stays solved, and of the
+drafts only those this tab touched are its own to say: a tab that has a
+lesson open and writes nothing in it never writes that lesson's draft, so it
+cannot take away what another tab wrote there. A `storage` event brings
+another tab's work onto this tab's map, and into a lesson that is open in
+both: a tab whose text is what was kept before, unchanged, takes the text
+that is kept now (`syncText`, which is no step of its Undo), and a tab with
+something of its own in it keeps that and writes it. A window that is left
+(`blur`) keeps its text at once, so that a second window beside it has it
+before a word is typed there; only two windows written in within the same
+half second end with the text of the later one. A write that the
+browser refuses (storage that is full, or closed to the page) changes
+nothing in memory and is tried again with the next one; what is only in
+memory is never given up for what is stored. The room is a function of
+three things (the lesson, the engine's last answer, the hints asked for;
+`taskView` in `src/lessons/task.js`), so there is one place where "solved"
+is decided, and it is tested without a browser. A lesson is recorded as
+solved when the engine has looked at a text and found it so, and at no other
+redraw.
+
+**When the engine stops.** A lesson that is open says so where its result
+would be, with a button that starts the engine again. What is written
+meanwhile is kept as ever, and its ticks are drawn as those of an earlier
+text. When the engine runs again the room asks it to look at the text as it
+is, and to typeset the lesson if it had not been.
+
+**Said aloud, and reached by keyboard.** A goal that comes true, one that
+no longer holds, a hint, and "Solved" are put in a live region that belongs
+to the lesson and not to one of its parts, so it speaks whichever part a
+narrow screen shows. The first look at a text says nothing: a lesson that
+opens with what was written in it before is where it stands, and nothing in
+it has just happened. On a narrow screen a lesson opens on its text and the
+focus goes to its title, so that no keyboard covers what is to be read. The
+parts are tab panels where tabs choose among them and plain parts of the page
+where they stand side by side; where the text is always in sight, going to
+the text leaves the lesson or the result beside it as it is. A hint or the
+answer asked for by its command turns to the part that shows it. The button
+that gave the last hint keeps the focus (`aria-disabled`, not `disabled`);
+the answer, which stands before its button, takes the focus when it was asked
+for with the button; the map that is drawn again for another tab's work puts
+the focus back on the button or the lesson it was on.
+
 ## Settings
 
 `src/core/settings-schema.js` declares every option: key, type, default,
@@ -1051,10 +1145,10 @@ versions, and fetches nothing.
 | Command | What it runs |
 |---|---|
 | `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text. The table of keys is walked at random as well: after no step may a key belong to two commands |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text. The table of keys is walked at random as well: after no step may a key belong to two commands. The lessons' course, what is kept of them (two tabs on one store), and what a lesson shows of the engine's answer are tested as plain functions |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach; the palette finding a command, a note, a heading, a setting, and showing a theme before it is chosen; a command given another key, which is taken from the one that had it, said, undone, kept over a reload and put back; the keys of Vim and Emacs before the application's in the source; a key that AltGr types running no command. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach; the palette finding a command, a note, a heading, a setting, and showing a theme before it is chosen; a command given another key, which is taken from the one that had it, said, undone, kept over a reload and put back; the keys of Vim and Emacs before the application's in the source; a key that AltGr types running no command; the lessons on their map, one opened and solved by writing, an example changed and put back, hints, the answer and Undo, a draft over a reload, their addresses with Back and Forward, one part at a time on a narrow screen, and another tab's work on the map. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

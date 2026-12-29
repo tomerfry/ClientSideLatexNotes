@@ -34,6 +34,10 @@ GitHub Pages. All changes therefore arrive through pull requests.
 - **Every option is in the schema.** A new setting is an entry in
   `src/core/settings-schema.js`, with its default and description, and is read
   through the settings store.
+- **A lesson asks for what is on the page.** A lesson is a file in `lessons/`,
+  listed in `lessons/index.json`. Its goals say what the page should have,
+  never which keys to press ([how to write one](docs/lessons.md#writing-a-lesson)).
+  `npm test` reads every lesson and solves it with its own answer.
 - **Test what you add.** Engine behaviour goes in `tests/python/`, browser-side
   logic that can run without a DOM goes in `tests/js/`, and what only a browser
   can show goes in `tests/e2e/browser.mjs`.
