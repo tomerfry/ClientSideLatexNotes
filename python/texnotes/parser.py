@@ -139,7 +139,7 @@ NOOP_COMMANDS = {
     "raggedcolumns": "", "columnbreak": "", "justifying": "", "setbeamertemplate": "mom",
     "usetheme": "om", "usecolortheme": "om", "institute": "m", "subtitle": "m",
     "keywords": "m", "email": "m", "address": "m", "affiliation": "m", "thanks": "m",
-    "lstinputlisting": "om", "inputminted": "omm", "DeclarePairedDelimiter": "mmm",
+    "lstinputlisting": "om", "inputminted": "omm",
     "newcolumntype": "mom", 
 }
 
@@ -2023,6 +2023,27 @@ class Parser:
                          self.toks[self.i][2])
         return True
 
+    def h_paired_delimiter(self, out, stop, name, pos) -> bool:
+        """``\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert}`` and ``...X\\inner[2]{\\langle}{\\rangle}{#1, #2}``."""
+        self.i += 1
+        extended = name.endswith("X")
+        target = self.read_raw_arg().strip()
+        nargs_raw = self.read_optional_raw() if extended else None
+        left = self.read_raw_arg().strip()
+        right = self.read_raw_arg().strip()
+        body = self.read_raw_arg() if extended else "#1"
+        end = self.toks[self.i][2]
+        if not re.fullmatch(r"\\[a-zA-Z@]+", target):
+            self.st.diag("error", "bad-definition", f"\\{name} needs a command name such as \\abs", pos, end)
+            return True
+        try:
+            nargs = max(1, min(9, int(nargs_raw))) if nargs_raw else 1
+        except ValueError:
+            nargs = 1
+            self.st.diag("error", "bad-definition", "the number of arguments must be a digit from 1 to 9", pos, end)
+        self.st.define_paired(target[1:], left, right, nargs, body)
+        return True
+
     def h_newtheorem(self, out, stop, name, pos) -> bool:
         st = self.st
         self.i += 1
@@ -2237,6 +2258,7 @@ INLINE_COMMANDS.update({
     "label": Parser.h_label, "footnote": Parser.h_footnote, "includegraphics": Parser.h_includegraphics,
     "today": Parser.h_today, "ensuremath": Parser.h_ensuremath, "and": Parser.h_and,
     "let": Parser.h_let, "DeclareMathOperator": Parser.h_math_operator, "newtheorem": Parser.h_newtheorem,
+    "DeclarePairedDelimiter": Parser.h_paired_delimiter, "DeclarePairedDelimiterX": Parser.h_paired_delimiter,
     "theoremstyle": Parser.h_theoremstyle, "numberwithin": Parser.h_numberwithin,
 })
 

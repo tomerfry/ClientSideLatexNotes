@@ -25,7 +25,7 @@ the way they are. The engine has [its own page](engine.md).
 |---|---|
 | `src/core/` | DOM helpers, utilities, an event emitter, the settings store and its schema |
 | `src/engine/` | The worker that runs Python, and the client that talks to it |
-| `src/editor/` | The LaTeX language for CodeMirror, pairing of `$…$` and `\(…\)`, the editor wrapper |
+| `src/editor/` | The LaTeX language for CodeMirror, pairing of `$…$` and `\(…\)`, [suggestions and reflexes](#suggestions-and-reflexes), the editor wrapper |
 | `src/preview/` | Rendering of the compiled note: block diffing, KaTeX, source ↔ preview mapping |
 | `src/app/` | Live compilation and the saved draft |
 | `src/ui/` | The frame around it all: top bar, panes, splitter, status bar |
@@ -59,6 +59,98 @@ or freed across the boundary.
 
 The first visit downloads about 6 MB of Python runtime; later visits start
 from the browser's HTTP cache in about a second.
+
+## Suggestions and reflexes
+
+What can be typed at the cursor is the engine's to say
+([Completion](engine.md#completion)): it reads the note, so it knows whether
+the cursor is in a formula, which environments are open, and which macros,
+labels and citation keys the note has. `src/editor/completion.js` asks it and
+shows the answer.
+
+* **The tables are fetched once.** `knowledge()` is about 1,000 entries that
+  never change; they become ready-made options. An answer of `complete()`
+  only says which part applies and adds what the note itself defines, so a
+  keystroke moves a few hundred bytes, not the tables.
+* **The engine is asked only where it has something to say.** A cheap look at
+  the line (`worthAsking`) lets a command being typed through, and an
+  argument only if the tables say it is chosen from a list: `\ref{` asks,
+  `\textbf{` does not. `openArgument` reads the line the way the engine's
+  `argument_at` does, and both are tested on the same cases.
+* **One answer serves a whole word.** An answer says what may be typed on
+  (`validFor`) before it has to be asked for again; CodeMirror filters and
+  ranks in between. Order is the engine's `rank` plus how often the note
+  already uses the command.
+* **A suggestion shows what it is.** Symbols are typeset beside their
+  commands by the preview's own math renderer, so a macro of the note looks
+  as it will in the note; the panel beside the list and the hover tooltip
+  (`describe()`) show a label's formula, a macro's definition, a colour.
+* **Choosing does the obvious thing.** A command comes with its arguments as
+  places to fill in; `\ref`, `\begin` and their like open the next list at
+  once. An environment comes whole, at the depth it is begun at, unless it
+  has an `\end` already: then only its name changes, in its `\end` too where
+  there is no doubt whose `\end` that is. A label replaces the name the
+  cursor is in and steps out of the braces. What follows the cursor counts
+  as the rest of an old name only if that name is closed: `\ref{` typed in
+  front of a word leaves the word alone (`nameEnd`).
+* **The keys do nothing surprising.** Enter and Tab take the selected
+  suggestion (`completion.acceptKey`), except where that would add nothing:
+  with a command typed in full, Enter is the line break it would be without
+  a list and Tab goes on to the next place of the template; in a name or a
+  value that is complete, both leave the braces. The engine also names the
+  commands it understands without suggesting them (`knowledge().known`:
+  `\indent`, `\vfill`, the old font switches), so that Enter after `\indent`
+  is not spent on `\noindent`. A command that is defined nowhere is another
+  matter: there Enter takes the first suggestion, as it does in any editor.
+
+### Templates
+
+`snippets.js` puts in text that has places to fill in:
+`\frac{${1:numerator}}{${2:denominator}}`. Tab goes to the next place,
+Shift-Tab back, Escape forgets them, and a click in another place goes
+there. Places with the same number are filled in together, and after the
+last one Tab leaves the template.
+
+It is our own, not CodeMirror's `snippet()`, for one reason: a template can
+be put into a place of another. `\sqrt` chosen in the numerator of `\frac`
+is filled in first, and Tab then goes on to the denominator. CodeMirror
+keeps one template at a time and forgets the one around it. A place that is
+typed over as a whole takes the places of what was put into it along, and a
+cursor that leaves the place it is in ends the template.
+
+The reflexes answer in the keystroke itself, so they are decided in the
+editor, from the text:
+
+| Module | What it does |
+|---|---|
+| `environments.js` | Enter after `\begin{name}` (and its arguments, and the `\label` that names it) writes the `\end{name}` that is missing. Enter at the end of an `\item` starts the next one; Enter again, on the item it started, takes that away and ends the list. A change to the name in `\begin{…}` is made in its `\end{…}` as well. |
+| `shortcuts.js` | In a formula `->` becomes `\to`, `//` a fraction, and so on (the table is a setting). Backspace right afterwards gives back what was typed. A trigger that starts with a letter fires only as a word of its own. |
+| `pairs.js` | A delimiter typed after `\left` gets its `\right`; a `\right` that is typed out all the same takes the place of the one that was given. |
+
+All of them write text the user did not type, so each acts only where the
+text leaves no doubt, and otherwise leaves the keystroke to the editor:
+
+* An `\end` is the partner of a `\begin` beyond doubt (`surePartner`) only
+  if nothing between the two is unpaired, no `\begin` of that name before
+  the `\end` is open, and no `\end` of it after the `\begin` closes nothing.
+  Only then is a name changed at both ends. `\end{aligned}` typed for the
+  inner of two environments reads `\end{align}` on the way, and is not the
+  end of the `\begin{align}` around it.
+* Where the pairing is in doubt, the indentation decides whether a `\begin`
+  has an `\end` of its own (`standsWith`): one that stands further left
+  closes something around it. An environment that has its `\end` is never
+  given a second one, by Enter or by the list.
+* Only the empty `\item` that Enter itself started is taken away by the
+  next Enter. One the writer typed is theirs, and after a line that leaves
+  a group, a formula or an environment open, Enter starts no item at all.
+
+Whether a position is in a formula is read by the editor's own tokenizer
+(`mathAt`); `tests/fixtures/modes.json` holds it and the engine to the same
+answers.
+
+Every part of this is a setting (`completion.*`, and the reflexes under
+`editor.*`), and each lives in its own compartment of the editor, so
+switching one off or on takes effect in the open note.
 
 ## Positions: snapshots
 
@@ -158,10 +250,10 @@ CDN at run time except the Python runtime.
 | Command | What it runs |
 |---|---|
 | `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the diffing and the math renderer are tested directly. Some tests run the Python engine and feed its formulas to KaTeX |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, reload, narrow screen, engine failure and recovery. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

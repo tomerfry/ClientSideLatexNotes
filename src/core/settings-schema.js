@@ -4,8 +4,10 @@
  * { key, type, default, label, description, category, section, ... }
  *   type 'boolean' | 'number' (min, max, step, unit, integer) | 'select' (options)
  *        | 'string' | 'text' (multi-line; `language` for the editor) | 'color'
+ *        | 'object' (a table of "key": value pairs, edited as JSON)
  */
 
+import { DEFAULT_SHORTCUTS } from '../editor/shortcut-defaults.js';
 import { DEFAULT_PYODIDE_URL } from '../engine/client.js';
 
 const choice = (value, label) => ({ value, label });
@@ -77,6 +79,73 @@ export const SCHEMA = [
     key: 'editor.keymap', type: 'select', default: 'default',
     options: [choice('default', 'Standard'), choice('vim', 'Vim'), choice('emacs', 'Emacs')],
     label: 'Key bindings', description: 'Editing keys. Vim and Emacs emulation are loaded when first chosen.', category: 'Editor', section: 'Typing',
+  },
+  {
+    key: 'editor.pairLeftRight', type: 'boolean', default: true,
+    label: 'Pair \\left with \\right', description: 'Typing a delimiter after \\left also inserts its \\right: \\left( becomes \\left( \\right).', category: 'Editor', section: 'Typing',
+  },
+  {
+    key: 'editor.autoCloseEnvironments', type: 'boolean', default: true,
+    label: 'Close environments', description: 'Enter after \\begin{name} also inserts the \\end{name} that is missing.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.renameEnvironments', type: 'boolean', default: true,
+    label: 'Rename both ends', description: 'Changing the name in \\begin{...} changes it in its \\end{...} as well, and the other way round.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.continueLists', type: 'boolean', default: true,
+    label: 'Continue lists', description: 'Enter at the end of an \\item starts the next one. Enter again, on the item it started, ends the list.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.mathShortcuts', type: 'boolean', default: true,
+    label: 'Math shortcuts', description: 'In a formula, turn -> into \\to, <= into \\le, // into a fraction, and so on, as they are typed. Backspace right afterwards gives back what you typed.', category: 'Editor', section: 'Math shortcuts',
+  },
+  {
+    key: 'editor.mathShortcutTable', type: 'object', default: DEFAULT_SHORTCUTS,
+    label: 'Shortcut table', description: 'What is typed, and what it becomes. ${1} and ${2} mark where the cursor goes first and after Tab. A trigger is 2 to 8 characters without spaces, braces, backslashes, $ or %; one that starts with a letter fires only as a word of its own.', category: 'Editor', section: 'Math shortcuts',
+  },
+
+  /* ── Autocomplete ───────────────────────────────────────── */
+  {
+    key: 'completion.enabled', type: 'boolean', default: true,
+    label: 'Autocomplete', description: 'Suggest commands, environments, labels, citation keys and the note\u2019s own macros.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.whileTyping', type: 'boolean', default: true,
+    label: 'Suggest while typing', description: 'Open the list as soon as a command is started. When off, Ctrl+Space opens it.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.delay', type: 'number', default: 60, min: 0, max: 1000, step: 10, unit: 'ms', integer: true,
+    label: 'Delay', description: 'How long to wait after a keystroke before the list opens.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.maxItems', type: 'number', default: 60, min: 5, max: 300, step: 5, integer: true,
+    label: 'Suggestions shown', description: 'How many suggestions the list holds at once. The rest appear as you type more.', category: 'Autocomplete', section: 'Suggestions',
+  },
+  {
+    key: 'completion.selectFirst', type: 'boolean', default: true,
+    label: 'Preselect the first suggestion', description: 'When off, a suggestion has to be chosen with the arrow keys before it can be accepted.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.acceptKey', type: 'select', default: 'both',
+    options: [choice('both', 'Tab or Enter'), choice('tab', 'Tab only'), choice('enter', 'Enter only')],
+    label: 'Accept with', description: 'The key that takes the selected suggestion. Enter still breaks the line when the suggestion is what you typed already.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.snippets', type: 'boolean', default: true,
+    label: 'Insert arguments', description: 'Accepting \\frac inserts \\frac{numerator}{denominator} with the numerator selected, to be typed over; Tab moves to the next argument.', category: 'Autocomplete', section: 'Accepting',
+  },
+  {
+    key: 'completion.previews', type: 'boolean', default: true,
+    label: 'Symbol previews', description: 'Show each symbol typeset next to its command.', category: 'Autocomplete', section: 'Help',
+  },
+  {
+    key: 'completion.docs', type: 'boolean', default: true,
+    label: 'Explanations', description: 'Show what the selected suggestion does in a panel beside the list.', category: 'Autocomplete', section: 'Help',
+  },
+  {
+    key: 'completion.hover', type: 'boolean', default: true,
+    label: 'Hover help', description: 'Explain the command, environment, label or citation under the pointer.', category: 'Autocomplete', section: 'Help',
   },
 
   /* ── Preview ────────────────────────────────────────────── */

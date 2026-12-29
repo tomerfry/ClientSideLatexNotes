@@ -21,7 +21,7 @@ the jsDelivr CDN).
 | ✅ | Project scaffold, CI, GitHub Pages deployment |
 | ✅ | LaTeX engine (Python): tokenizer, parser, HTML renderer, diagnostics ([how it works](docs/engine.md)) |
 | ✅ | Editor with live preview: Pyodide in a worker, KaTeX math, problems marked as you type, preview ↔ source ([how it works](docs/frontend.md)) |
-| ⬜ | Context-aware autocomplete with symbol previews and snippets |
+| ✅ | Context-aware autocomplete: commands with their symbols, environments, labels, the note's own macros; arguments as places to fill in, also one template inside another; environments that close themselves ([how it works](docs/frontend.md#suggestions-and-reflexes)) |
 | ⬜ | Notes library: local storage, import / export |
 | ⬜ | Math themes and a setting for everything |
 | ⬜ | Interactive lessons |
@@ -33,7 +33,7 @@ index.html          app shell
 src/                browser code - plain ES modules, no framework, no bundler (docs/frontend.md)
   core/             dom helpers, utilities, settings store and schema
   engine/           the worker that runs Python, and the client that talks to it
-  editor/           LaTeX language, pairing and the CodeMirror wrapper
+  editor/           LaTeX language, pairing, suggestions and reflexes, the CodeMirror wrapper
   preview/          rendering the compiled note: block diffing, KaTeX, source mapping
   app/              live compilation, the saved draft
   ui/               application frame and widgets

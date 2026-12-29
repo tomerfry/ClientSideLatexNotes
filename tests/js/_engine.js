@@ -48,6 +48,32 @@ function compile(args, input) {
   return JSON.parse(result.stdout);
 }
 
+const CALLS = `
+import json, sys
+sys.path.insert(0, "python")
+from texnotes import api
+json.dump([json.loads(getattr(api, name)(*args)) for name, args in json.load(sys.stdin)], sys.stdout)
+`;
+
+/**
+ * Call functions of the engine's API (python/texnotes/api.py) one after the
+ * other in one interpreter, so that a completion sees the labels of the
+ * compilation before it: [[name, [arguments]], ...] -> [results].
+ */
+export function callEngine(calls) {
+  const result = run(python, ['-c', CALLS], JSON.stringify(calls));
+  if (result.status !== 0) throw new Error(`the engine failed: ${result.stderr || result.error}`);
+  return JSON.parse(result.stdout);
+}
+
+let known = null;
+
+/** Everything the engine can complete: the answer of api.knowledge(). */
+export function knowledge() {
+  known ??= callEngine([['knowledge', []]])[0];
+  return known;
+}
+
 /** Compile LaTeX source text; `options` are the engine's document options. */
 export function compileSource(source, options = {}) {
   return compile(['-', JSON.stringify(options)], source);

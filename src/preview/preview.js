@@ -424,6 +424,15 @@ export class Preview {
 
   /* ── notices over the preview (engine starting, engine failed) ─ */
 
+  /**
+   * A formula typeset with the note's own macros, as HTML: for the editor's
+   * suggestions and hover help. null where it cannot be typeset as it stands.
+   */
+  renderMath(tex, display = false) {
+    const result = this.#math.render(tex, display);
+    return result.error || result.unknown.length > 0 ? null : result.html;
+  }
+
   /** Show a message over the preview; pass null to remove it. */
   setNotice(notice) {
     if (!notice) {

@@ -1,8 +1,8 @@
 # The engine
 
-`python/texnotes/` turns the LaTeX source of a note into HTML. It is plain
-standard-library Python: the browser runs it inside Pyodide, the test suite
-runs it under ordinary CPython.
+`python/texnotes/` turns the LaTeX source of a note into HTML, and says what
+can be typed at any place in it. It is plain standard-library Python: the
+browser runs it inside Pyodide, the test suite runs it under ordinary CPython.
 
 ```
 source ──lexer──▶ tokens ──parser──▶ document tree ──render──▶ HTML blocks
@@ -19,6 +19,8 @@ source ──lexer──▶ tokens ──parser──▶ document tree ──ren
 | `textdata.py` | Tables for text mode (symbols, accents, colours, lengths) and the URL / image sanitisers. |
 | `render.py` | Tree to HTML, one string per top-level block. |
 | `compiler.py` | Runs the pipeline and assembles the result. |
+| `knowledge.py` | What can be suggested: every command, environment and fixed value, with what it inserts, what it means and how common it is. |
+| `complete.py` | [Completion](#completion): what is being typed at a position, and what the thing at a position is. |
 | `api.py` | The functions JavaScript calls. Everything crosses the boundary as a JSON string. |
 
 ## Division of labour with the math renderer
@@ -35,7 +37,11 @@ What the engine does handle inside formulas is everything that needs knowledge
 of the whole document: equation numbers (`\tag{n}` is written into each
 numbered row), `\label`, `\ref` / `\eqref`, and macros with an optional
 argument (which KaTeX cannot define). All other user macros are passed on as
-`mathDefs`, a string of `\def`s.
+`mathDefs`, a string of `\def`s: those of `\newcommand` and its relatives,
+`\def`, `\let`, `\DeclareMathOperator`, and the paired delimiters of
+mathtools (`\DeclarePairedDelimiter\abs{\lvert}{\rvert}` and
+`\DeclarePairedDelimiterX`), which can be called as `\abs{x}`, `\abs*{x}`
+(sized to fit) and `\abs[\big]{x}`.
 
 ## Result
 
@@ -48,7 +54,7 @@ argument (which KaTeX cannot define). All other user macros are passed on as
 | `diagnostics` | `[{severity, code, message, from, to, line, col, hint?}]`, sorted by position. |
 | `outline` | Sections and theorems: `{level, kind, title, html, number, id, pos, line}`. |
 | `labels` | `{key: {kind, num, id, title, line, pos}}`. |
-| `macros`, `environments`, `bib` | Names defined by the note, for autocomplete. |
+| `macros`, `environments`, `bib` | The names the note defines. |
 | `title`, `stats` | A display title; words, formulas, lines, compile time. |
 
 All offsets are **editor offsets** (UTF-16 code units), converted at the
@@ -58,6 +64,72 @@ Options (all optional): `numberSections`, `secNumDepth`, `numberEquations`,
 `equationsWithin`, `theoremsWithin` (`"section"` or `"none"`),
 `sharedTheoremCounter`, `smartQuotes`, `qedSymbol`, `today`, and `preamble`
 (LaTeX whose definitions apply to the note without producing output).
+
+## Completion
+
+Three more functions of `api.py` serve the editor's suggestions and its hover
+help. They read the source as it is, compiled or not: a note is rarely valid
+LaTeX at the moment something is being completed in it.
+
+`api.knowledge()` returns what never changes, once: about 750 commands, 70
+environments and the closed sets some arguments are chosen from (colours,
+packages, theorem styles, counters, lengths, label prefixes).
+
+| Field | Content |
+|---|---|
+| `commands` | `[{label, kind, mode, rank, doc, detail?, snippet?, preview?, pkg?, glyph?}]`. `mode` is `math`, `text` or `any`; `rank` 0 to 9 says how common the command is; `snippet` is what is inserted when that is more than the name, with `${1:name}` for the places to fill in; `preview` is a formula that shows the command at work. |
+| `environments` | `[{label, kind, mode, rank, doc, body, args?, preview?, pkg?}]`: `args` and `body` are what goes after `\begin{name}` and on the lines before `\end{name}`. |
+| `values` | `{set: [{label, rank, doc, color?, snippet?}]}`. |
+| `arguments` | `{command: [indexes]}`: which arguments of which command are chosen from a list (`-1` is the optional one). The editor uses it to ask only where there is something to complete. |
+| `known` | The commands the compiler understands without their being suggested (`indent`, `vfill`, the old font switches: about 200). Typed in full, such a command is complete, and the editor does not offer a look-alike in its place. |
+
+Only what the engine and KaTeX typeset is listed, so nothing is suggested
+that the preview cannot show. Tests hold the tables to that: every text
+command and environment must be one the compiler knows
+(`tests/python/test_knowledge.py`), every preview and every math command must
+be accepted by KaTeX, and every environment must compile and typeset just as
+the editor inserts it (`tests/js/knowledge.test.js`).
+
+`api.complete(source, pos, options_json)` says what is being typed at `pos`
+and returns `null` or
+
+```json
+{ "from": 12, "to": 15, "context": "command", "mode": "math", "items": [], "used": { "alpha": 3 } }
+```
+
+| `context` | The cursor is in | The answer |
+|---|---|---|
+| `command` | `\fra` | `mode` (the commands of that mode are the editor's to add), `items`: the macros the note defines (by `\newcommand` and its relatives, `\def`, `\let`, `\DeclareMathOperator`, `\DeclarePairedDelimiter`), `used`: how often the note uses each command, `only`: a kind, after `\left` and the like |
+| `environment` | `\begin{ali` | `mode`, `items`: the environments the note declares |
+| `end` | `\end{` | `items`: the environments that are open, innermost first |
+| `ref` | `\ref{`, `\eqref{`, … | `items`: the labels, each with its number, what it names and the formula or sentence it stands in |
+| `cite` | `\cite{` | `items`: the keys of the bibliography |
+| `value` | `\textcolor{`, `\usepackage{`, `\label{`, … | `set`: which of `values`, `prefer`: the value to put first (`thm:` for a label in a theorem) |
+
+`from` and `to` are what a suggestion replaces. Options are `explicit` (the
+list was asked for, so commands are offered before a backslash is typed) and
+`preamble`. The numbers of labels are those of the last compilation.
+
+Whether a position is in a formula is decided from the text alone: the
+paragraph is read from its start, a formula environment that is closed is
+read to its `\end` and one that is not ends at the next blank line, and
+`\text{…}` inside a formula is text again. Comments, `\verb` and verbatim
+environments complete nothing, and a dollar sign in one of them opens no
+formula. The body of a definition is neither text nor formula (`any`): there
+everything is offered. The editor answers the same question by
+itself, in the keystroke, for its [reflexes](frontend.md#suggestions-and-reflexes);
+`tests/fixtures/modes.json` and `tests/fixtures/arguments.json` are cases that
+the tests of both sides read, so the two cannot drift apart.
+
+`api.describe(source, pos, options_json)` says what the command, environment,
+label or citation key at `pos` is: `{from, to, kind, title, doc, preview?,
+display?, text?, definition?, pkg?, line?}`, or `null` for plain text.
+
+Neither function raises on what it is given. If one fails all the same, it
+answers `{"failed": traceback}` and the editor shows nothing. Both look no
+further than they have to: three regular expressions pass over the note, and
+only the paragraph around the cursor is read token by token. On Pyodide a
+note of 90 000 characters is answered in a few milliseconds.
 
 ## Behaviour on bad input
 
@@ -103,4 +175,6 @@ node tests/e2e/engine-in-pyodide.mjs            # the same tests on Pyodide (aft
 `tests/fixtures/sample.tex` is a note that uses most supported constructs and
 must compile without diagnostics. Besides unit tests there is a seeded
 random-input test and a test that compiles every prefix of the sample, which
-is what the editor does as someone types it.
+is what the editor does as someone types it. Completion is asked at every
+third position of the same note, and on text that is broken in every way a
+half-typed note is.

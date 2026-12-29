@@ -1,0 +1,366 @@
+{
+ "about": "Where a formula is being typed. The engine (complete.mode_at) and the editor (latex-language.js: mathAt) each answer this from the text alone, in their own way; these cases hold them to the same answers. The cursor is at ‸. mode: math, text, or any (the body of a definition: text to the editor).",
+ "cursor": "‸",
+ "cases": [
+  {
+   "source": "plain words‸",
+   "mode": "text",
+   "shows": "words"
+  },
+  {
+   "source": "$a‸$",
+   "mode": "math",
+   "shows": "inline formula"
+  },
+  {
+   "source": "$a$ b‸",
+   "mode": "text",
+   "shows": "after a formula"
+  },
+  {
+   "source": "$‸",
+   "mode": "math",
+   "shows": "right after the dollar"
+  },
+  {
+   "source": "\\$a‸",
+   "mode": "text",
+   "shows": "an escaped dollar"
+  },
+  {
+   "source": "\\(a‸\\)",
+   "mode": "math",
+   "shows": "\\( \\)"
+  },
+  {
+   "source": "\\(a\\) b‸",
+   "mode": "text",
+   "shows": "after \\)"
+  },
+  {
+   "source": "\\[ a ‸ \\]",
+   "mode": "math",
+   "shows": "\\[ \\]"
+  },
+  {
+   "source": "$$a‸$$",
+   "mode": "math",
+   "shows": "display dollars"
+  },
+  {
+   "source": "$$a$$ b‸",
+   "mode": "text",
+   "shows": "after display dollars"
+  },
+  {
+   "source": "$a$$b‸$",
+   "mode": "math",
+   "shows": "two formulas with nothing between"
+  },
+  {
+   "source": "$a\n+ b‸$",
+   "mode": "math",
+   "shows": "a formula over two lines"
+  },
+  {
+   "source": "$a\n  ‸b$",
+   "mode": "math",
+   "shows": "in the indentation of a formula's second line"
+  },
+  {
+   "source": "$a\n\nb‸",
+   "mode": "text",
+   "shows": "a blank line ends an unclosed formula"
+  },
+  {
+   "source": "$a\n   \nb‸",
+   "mode": "text",
+   "shows": "...and so does a line of spaces"
+  },
+  {
+   "source": "\\[ a\n\nb‸",
+   "mode": "text",
+   "shows": "a blank line ends an unclosed display"
+  },
+  {
+   "source": "\\begin{equation}\n  a‸\n\\end{equation}",
+   "mode": "math",
+   "shows": "equation"
+  },
+  {
+   "source": "\\begin{align*}\n  a &= b‸\n\\end{align*}",
+   "mode": "math",
+   "shows": "align*"
+  },
+  {
+   "source": "\\begin{align}\n  a &= b‸",
+   "mode": "math",
+   "shows": "an environment that is not closed yet"
+  },
+  {
+   "source": "\\begin{align}\n  a\n\n  b‸",
+   "mode": "text",
+   "shows": "...ends at the blank line"
+  },
+  {
+   "source": "\\begin{align} a \\end{align} b‸",
+   "mode": "text",
+   "shows": "after an environment"
+  },
+  {
+   "source": "\\begin{theorem}\n  words‸\n\\end{theorem}",
+   "mode": "text",
+   "shows": "a text environment"
+  },
+  {
+   "source": "\\begin{theorem}\n  $a‸$\n\\end{theorem}",
+   "mode": "math",
+   "shows": "a formula in a text environment"
+  },
+  {
+   "source": "\\[\\begin{pmatrix} a & b‸ \\end{pmatrix}\\]",
+   "mode": "math",
+   "shows": "a matrix"
+  },
+  {
+   "source": "\\\\begin{align} a‸",
+   "mode": "text",
+   "shows": "a line break in front of the word begin"
+  },
+  {
+   "source": "$a \\text{b‸}$",
+   "mode": "text",
+   "shows": "\\text in a formula"
+  },
+  {
+   "source": "$a \\text{b} c‸$",
+   "mode": "math",
+   "shows": "after \\text"
+  },
+  {
+   "source": "$a \\text{if $x‸$}$",
+   "mode": "math",
+   "shows": "a formula in \\text in a formula"
+  },
+  {
+   "source": "$a \\text{if $x$ then‸}$",
+   "mode": "text",
+   "shows": "...and the words after it"
+  },
+  {
+   "source": "$a \\text{if $x$} b‸$",
+   "mode": "math",
+   "shows": "...and the formula around it"
+  },
+  {
+   "source": "$a \\mbox{b‸}$",
+   "mode": "text",
+   "shows": "\\mbox"
+  },
+  {
+   "source": "$a \\textbf{b‸}$",
+   "mode": "text",
+   "shows": "\\textbf"
+  },
+  {
+   "source": "$a \\mathbf{b‸}$",
+   "mode": "math",
+   "shows": "\\mathbf is math"
+  },
+  {
+   "source": "$\\frac{a‸}{b}$",
+   "mode": "math",
+   "shows": "an argument of a math command"
+  },
+  {
+   "source": "$x \\tag{a‸}$",
+   "mode": "text",
+   "shows": "\\tag"
+  },
+  {
+   "source": "\\begin{equation}\\label{eq:a‸}\\end{equation}",
+   "mode": "text",
+   "shows": "a label in a formula"
+  },
+  {
+   "source": "$\\textcolor{re‸}{x}$",
+   "mode": "text",
+   "shows": "the colour of \\textcolor"
+  },
+  {
+   "source": "$\\textcolor{red}{x‸}$",
+   "mode": "math",
+   "shows": "...and what it colours"
+  },
+  {
+   "source": "\\section{The space $L^2‸$}",
+   "mode": "math",
+   "shows": "a formula in a heading"
+  },
+  {
+   "source": "\\section{The space‸}",
+   "mode": "text",
+   "shows": "a heading"
+  },
+  {
+   "source": "\\textbf{bold $a‸$}",
+   "mode": "math",
+   "shows": "a formula in bold text"
+  },
+  {
+   "source": "% $a‸$",
+   "mode": "text",
+   "shows": "a comment"
+  },
+  {
+   "source": "$a % b$\nc‸$",
+   "mode": "math",
+   "shows": "a dollar in a comment does not close"
+  },
+  {
+   "source": "\\verb|$a‸|",
+   "mode": "text",
+   "shows": "\\verb"
+  },
+  {
+   "source": "\\begin{verbatim}\n$a‸\n\\end{verbatim}",
+   "mode": "text",
+   "shows": "verbatim"
+  },
+  {
+   "source": "\\begin{verbatim}\ncode\n\n$a‸\n\\end{verbatim}",
+   "mode": "text",
+   "shows": "verbatim after a blank line"
+  },
+  {
+   "source": "\\begin{verbatim}\n$\n\\end{verbatim}\n\nwords‸",
+   "mode": "text",
+   "shows": "after verbatim"
+  },
+  {
+   "source": "\\begin{verbatim}\n$\n\\end{verbatim}\n\n$a‸$",
+   "mode": "math",
+   "shows": "a formula after verbatim"
+  },
+  {
+   "source": "% \\begin{verbatim}\n\n$a‸$",
+   "mode": "math",
+   "shows": "a verbatim that is only named in a comment"
+  },
+  {
+   "source": "\\newcommand{\\R}{\\mathbb{R}‸}",
+   "mode": "any",
+   "shows": "the body of a definition is used in either mode"
+  },
+  {
+   "source": "\\newcommand{\\R}{\\mathbb{R}}\n$a‸$",
+   "mode": "math",
+   "shows": "after a definition"
+  },
+  {
+   "source": "\\[\\begin{cases} 1 & \\text{if $x‸ > 0$} \\end{cases}\\]",
+   "mode": "math",
+   "shows": "a formula in the \\text of a case"
+  },
+  {
+   "source": "$a % b ‸\n$",
+   "mode": "text",
+   "shows": "a comment in a formula"
+  },
+  {
+   "source": "\\begin{align}\n  a % note ‸\n\\end{align}",
+   "mode": "text",
+   "shows": "a comment in a displayed formula"
+  },
+  {
+   "source": "\\begin{align}\n  a % note\n  b ‸\n\\end{align}",
+   "mode": "math",
+   "shows": "the line after a comment in a formula"
+  },
+  {
+   "source": "$a \\% b ‸$",
+   "mode": "math",
+   "shows": "an escaped percent sign in a formula"
+  },
+  {
+   "source": "\\[ a \\verb|x ‸| \\]",
+   "mode": "text",
+   "shows": "\\verb in a formula"
+  },
+  {
+   "source": "\\verb|$x| and words‸",
+   "mode": "text",
+   "shows": "a dollar sign in \\verb opens no formula"
+  },
+  {
+   "source": "\\verb+$+ $a‸$",
+   "mode": "math",
+   "shows": "a formula after \\verb"
+  },
+  {
+   "source": "\\verb*|$x| and‸",
+   "mode": "text",
+   "shows": "\\verb* too"
+  },
+  {
+   "source": "$a$ \\verb|\\[| b‸",
+   "mode": "text",
+   "shows": "a display opener in \\verb"
+  },
+  {
+   "source": "\\verb|$‸",
+   "mode": "text",
+   "shows": "\\verb that is still being typed"
+  },
+  {
+   "source": "\\verb|$x|\n$a‸$",
+   "mode": "math",
+   "shows": "\\verb ends with its line"
+  },
+  {
+   "source": "\\verbatiminput{f} $a‸$",
+   "mode": "math",
+   "shows": "a longer command that starts with verb"
+  },
+  {
+   "source": "\\def\\half#1{\\frac{#1}{2} ‸}",
+   "mode": "any",
+   "shows": "the body of a \\def"
+  },
+  {
+   "source": "\\newcommand\\R{\\mathbb{R} ‸}",
+   "mode": "any",
+   "shows": "a definition whose name has no braces"
+  },
+  {
+   "source": "\\newcommand\\pair[2]{(#1, #2) ‸}",
+   "mode": "any",
+   "shows": "...with arguments"
+  },
+  {
+   "source": "\\def\\a{x} words‸",
+   "mode": "text",
+   "shows": "after a \\def"
+  },
+  {
+   "source": "\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert ‸}",
+   "mode": "any",
+   "shows": "a paired delimiter"
+  },
+  {
+   "source": "\\DeclarePairedDelimiterX{\\inner}[2]{\\langle}{\\rangle}{#1, ‸}",
+   "mode": "any",
+   "shows": "...and what stands between the two"
+  },
+  {
+   "source": "\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert} then‸",
+   "mode": "text",
+   "shows": "after a paired delimiter"
+  },
+  {
+   "source": "\\let\\eps\\varepsilon words‸",
+   "mode": "text",
+   "shows": "\\let has no body"
+  }
+ ]
+}

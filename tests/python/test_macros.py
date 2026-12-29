@@ -46,6 +46,37 @@ class MacroTest(unittest.TestCase):
         self.assertEqual([m["name"] for m in result["macros"]], ["R", "norm", "rank", "argmax"])
         self.assertEqual(result["macros"][1]["nargs"], 1)
 
+    def test_a_paired_delimiter_is_a_macro_with_three_ways_of_calling_it(self):
+        result = compile_tex("\\DeclarePairedDelimiter\\abs{\\lvert}{\\rvert}\n$\\abs{x} \\abs*{y} \\abs[\\big]{z}$")
+        self.assertEqual(result["diagnostics"], [])
+        self.assertEqual(result["macros"], [{"name": "abs", "nargs": 1, "body": "\\lvert #1 \\rvert"}])
+        self.assertEqual(result["mathDefs"],
+                         "\\def\\abs{\\@ifstar{\\abs@star}{\\@ifnextchar[{\\abs@size}{\\abs@plain}}}"
+                         "\\def\\abs@star#1{\\left\\lvert #1\\right\\rvert}"
+                         "\\def\\abs@plain#1{\\mathopen{\\lvert}#1\\mathclose{\\rvert}}"
+                         "\\def\\abs@size[#1]#2{\\mathopen{#1\\lvert}#2\\mathclose{#1\\rvert}}")
+        self.assertIn("\\abs{x} \\abs*{y} \\abs[\\big]{z}", result["blocks"][0]["html"])
+        braced = compile_tex("\\DeclarePairedDelimiter{\\set}{\\{}{\\}}")
+        self.assertIn("\\def\\set@star#1{\\left\\{ #1\\right\\}}", braced["mathDefs"])
+
+    def test_a_paired_delimiter_with_arguments_of_its_own(self):
+        result = compile_tex("\\DeclarePairedDelimiterX{\\inner}[2]{\\langle}{\\rangle}{#1 \\delimsize\\vert #2}")
+        self.assertEqual(result["diagnostics"], [])
+        self.assertEqual(result["macros"], [{"name": "inner", "nargs": 2, "body": "\\langle #1 \\vert #2 \\rangle"}])
+        defs = result["mathDefs"]
+        self.assertIn("\\def\\inner@star#1#2{\\left\\langle #1 \\middle\\vert #2\\right\\rangle}", defs)
+        self.assertIn("\\def\\inner@plain#1#2{\\mathopen{\\langle}#1 \\vert #2\\mathclose{\\rangle}}", defs)
+        self.assertIn("\\def\\inner@size[#1]#2#3{\\mathopen{#1\\langle}#2 #1\\vert #3\\mathclose{#1\\rangle}}", defs)
+
+    def test_a_paired_delimiter_that_is_half_typed_is_kept_from_the_math_renderer(self):
+        self.assertEqual(compile_tex("\\DeclarePairedDelimiter\\abs{\\lvert}{}")["mathDefs"], "")
+        self.assertEqual(compile_tex("\\DeclarePairedDelimiter\\abs")["mathDefs"], "")
+        self.assertEqual(codes("\\DeclarePairedDelimiter{abs}{(}{)}"), ["bad-definition"])
+        self.assertEqual(codes("\\DeclarePairedDelimiterX{\\a}[n]{(}{)}{#1}"), ["bad-definition"])
+        nine = compile_tex("\\DeclarePairedDelimiterX{\\a}[9]{(}{)}{#1#9}")["mathDefs"]
+        self.assertNotIn("@size", nine)            # no room for the size among nine arguments
+        self.assertIn("\\def\\a{\\@ifstar{\\a@star}{\\a@plain}}", nine)
+
     def test_optional_argument_reaches_the_math_renderer_with_its_default(self):
         result = compile_tex("\\newcommand{\\pd}[2][x]{\\frac{\\partial #2}{\\partial #1}}")
         self.assertEqual(result["mathDefs"], "\\def\\pd#1{\\frac{\\partial #1}{\\partial x}}")

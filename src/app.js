@@ -12,6 +12,7 @@ import { h } from './core/dom.js';
 import { SCHEMA } from './core/settings-schema.js';
 import { Settings } from './core/settings.js';
 import { debounce } from './core/util.js';
+import { createCompletion } from './editor/completion.js';
 import { createEditor } from './editor/editor.js';
 import { EngineClient } from './engine/client.js';
 import { Preview } from './preview/preview.js';
@@ -149,6 +150,8 @@ export async function startApp(root) {
     parent: shell.editorPane,
     text,
     settings,
+    // Suggestions come from the engine; their formulas are typeset as the preview's are.
+    completion: createCompletion({ engine, settings, renderMath: (tex, display) => preview.renderMath(tex, display) }),
     keys: [
       { key: 'Mod-Enter', run: compileNow, preventDefault: true },
       { key: 'Mod-s', run: compileNow, preventDefault: true },

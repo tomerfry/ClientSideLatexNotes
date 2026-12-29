@@ -7,7 +7,7 @@
  * the end of the paragraph, so one stray `$` cannot repaint a whole note.
  */
 
-import { StreamLanguage, Tag, foldService, indentService } from '../../vendor/codemirror/codemirror.js';
+import { StreamLanguage, StringStream, Tag, foldService, indentService } from '../../vendor/codemirror/codemirror.js';
 
 export const texTags = {
   command: Tag.define(),
@@ -28,6 +28,7 @@ export const texTags = {
 
 export const MATH_ENVIRONMENTS = new Set([
   'equation', 'align', 'gather', 'multline', 'alignat', 'flalign', 'eqnarray', 'displaymath', 'math',
+  'xalignat', 'xxalignat',
 ].flatMap((name) => [name, `${name}*`]));
 
 export const VERBATIM_ENVIRONMENTS = new Set(['verbatim', 'verbatim*', 'Verbatim', 'lstlisting', 'minted', 'comment']);
@@ -42,8 +43,11 @@ const KEY_COMMANDS = new Set([
   'color', 'textcolor', 'colorbox', 'tag',
 ]);
 
-/* Commands that switch back to text inside a formula. */
-const TEXT_COMMANDS = new Set(['text', 'textrm', 'textit', 'textbf', 'textsf', 'texttt', 'textnormal', 'mbox', 'intertext', 'shortintertext']);
+/* Commands that switch back to text inside a formula (complete.py: _TEXT_GROUPS). */
+const TEXT_COMMANDS = new Set([
+  'text', 'textrm', 'textit', 'textbf', 'textsf', 'texttt', 'textnormal', 'textup', 'textsl', 'textsc', 'textmd',
+  'mbox', 'hbox', 'intertext', 'shortintertext', 'emph',
+]);
 
 const TEXT_RUN = /^[^\\%${}[\]&~^_\s]+/;
 const MATH_RUN = /^[^\\%${}[\]&~^_\s\d]+/;
@@ -54,7 +58,8 @@ function startState() {
     verbatim: null,  // the environment whose \end is awaited
     expect: null,    // what the next {group} is: 'begin' | 'end' | 'heading' | 'key' | 'text'
     optional: 0,     // depth inside the [optional] argument that precedes it
-    group: null,     // { kind, depth, text } while inside such a group
+    group: null,     // { kind, depth, text, outer, math } while inside such a group:
+                     //   outer: it was opened inside a formula; math: a formula of its own is open in it
   };
 }
 
@@ -73,6 +78,7 @@ function closeGroup(state) {
 function plain(state) {
   if (state.group) {
     if (state.group.kind === 'begin' || state.group.kind === 'end') return 'texEnvName';
+    if (state.group.math) return 'texMath';
     if (state.group.kind === 'key') return 'texArgument';
     if (state.group.kind === 'text') return null;
     if (state.group.kind === 'heading' && state.math === null) return 'texHeading';
@@ -144,17 +150,26 @@ function token(stream, state) {
     }
     const symbol = stream.next();
     if (symbol === '(' || symbol === '[') {
-      if (state.math === null) state.math = `\\${symbol}`;
+      if (state.group?.outer) state.group.math ||= symbol === '(';
+      else if (state.math === null) state.math = `\\${symbol}`;
       return 'texMathDelimiter';
     }
     if (symbol === ')' || symbol === ']') {
-      if (state.math === (symbol === ')' ? '\\(' : '\\[')) state.math = null;
+      if (state.group?.outer) state.group.math &&= symbol !== ')';
+      else if (state.math === (symbol === ')' ? '\\(' : '\\[')) state.math = null;
       return 'texMathDelimiter';
     }
     return state.math === null ? 'texEscape' : 'texMathCommand';
   }
 
   if (ch === '$') {
+    if (state.group?.outer) {
+      // \text{if $x > 0$}: a formula of its own among the words. It ends in
+      // the group it began in, and leaves the formula around it open.
+      stream.eat('$');
+      state.group.math = !state.group.math;
+      return 'texMathDelimiter';
+    }
     if (state.math === '$') {
       state.math = null;
     } else if (state.math === '$$') {
@@ -170,7 +185,7 @@ function token(stream, state) {
       state.group.depth += 1;
       state.group.text += ch;
     } else if (expected !== null && state.optional === 0) {
-      state.group = { kind: expected, depth: 1, text: '' };
+      state.group = { kind: expected, depth: 1, text: '', outer: state.math !== null, math: false };
       state.expect = null;
     }
     return 'texBrace';
@@ -195,13 +210,13 @@ function token(stream, state) {
   if (ch === '&' || ((ch === '^' || ch === '_') && state.math !== null)) return 'texOperator';
   if (ch === '~') return 'texEscape';
 
-  if (state.math !== null && /\d/.test(ch) && !(state.group && state.group.kind !== 'heading')) {
+  if (state.math !== null && /\d/.test(ch) && !(state.group && state.group.kind !== 'heading' && !state.group.math)) {
     stream.match(/^\d*(?:\.\d+)?/);
     return 'texNumber';
   }
 
   stream.backUp(1);
-  if (!stream.match(state.math === null || state.group ? TEXT_RUN : MATH_RUN)) stream.next();
+  if (!stream.match(state.math === null || (state.group && !state.group.math) ? TEXT_RUN : MATH_RUN)) stream.next();
   if (state.group) state.group.text += stream.current();
   return plain(state);
 }
@@ -246,6 +261,170 @@ export const latexLanguage = StreamLanguage.define({
     texVerbatim: texTags.verbatim,
   },
 });
+
+/* ── what the cursor is in ────────────────────────────────────────────── */
+
+const MAX_PARAGRAPH_LINES = 400;
+const VERBATIM_OPEN = new RegExp(
+  `\\\\begin\\{(${[...VERBATIM_ENVIRONMENTS].map((name) => name.replace('*', '\\*')).join('|')})\\}`,
+  'g',
+);
+
+/** Is the character at `index` preceded by an odd number of backslashes? */
+export function escapedAt(text, index) {
+  let count = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) count += 1;
+  return count % 2 === 1;
+}
+
+/**
+ * Is `index` in a comment, or in the text of a \verb|...|, on its line?
+ * The line is read as the engine reads it (complete.py: _inert): what \verb
+ * holds is no comment and no command, and a \verb in a comment holds nothing.
+ */
+export function inert(text, index) {
+  let i = text.lastIndexOf('\n', index - 1) + 1;
+  if (index <= 0) return false;
+  while (i < index) {
+    const ch = text[i];
+    if (ch === '%') return true;
+    if (ch !== '\\') {
+      i += 1;
+    } else if (text.startsWith('verb', i + 1)) {
+      const at = text[i + 5] === '*' ? i + 6 : i + 5;
+      const delimiter = text[at] ?? '';
+      if (at >= index || delimiter === '' || /[a-zA-Z\s*]/.test(delimiter)) {
+        i += 5;           // \verbatim, or a \verb that holds nothing yet
+        continue;
+      }
+      const close = text.indexOf(delimiter, at + 1);
+      const newline = text.indexOf('\n', at);
+      if (close < 0 || close >= index || (newline >= 0 && newline < close)) return true;   // in it, or it is still being typed
+      i = close + 1;
+    } else {
+      i += 2;
+    }
+  }
+  return false;
+}
+
+/**
+ * The braces of one line that are braces to TeX: [index, 1] for `{` and
+ * [index, -1] for `}`, leaving out \{ and \}, a comment, and what \verb holds.
+ */
+export function* bracesOf(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '%') return;
+    if (ch === '{') {
+      yield [i, 1];
+    } else if (ch === '}') {
+      yield [i, -1];
+    } else if (ch === '\\') {
+      i += 1;
+      if (text.startsWith('verb', i) && !/[a-zA-Z]/.test(text[i + 4] ?? '')) {
+        const at = text[i + 4] === '*' ? i + 5 : i + 4;
+        const close = at < text.length ? text.indexOf(text[at], at + 1) : -1;
+        if (close < 0) return;
+        i = close;
+      }
+    }
+  }
+}
+
+/**
+ * Is every group that is open at `pos` closed again before its paragraph
+ * ends? Then the `}` that follows `pos` is beyond doubt the one of the group
+ * `pos` is in. While a group around it is left open, that brace may be the one
+ * meant for it, and the inner group the one that is still being typed.
+ */
+export function groupsClosed(doc, pos) {
+  const here = doc.lineAt(pos);
+  const column = pos - here.from;
+  let first = here.number;
+  while (first > 1 && here.number - first < MAX_PARAGRAPH_LINES && doc.line(first - 1).text.trim() !== '') first -= 1;
+  let open = 0;       // the groups that are open at pos
+  for (let n = first; n <= here.number; n += 1) {
+    for (const [index, step] of bracesOf(n === here.number ? here.text : doc.line(n).text)) {
+      if (n === here.number && index >= column) break;
+      open = Math.max(0, open + step);
+    }
+  }
+  if (open === 0) return false;
+  let inner = 0;      // those opened after it
+  for (let n = here.number; n <= doc.lines && n - here.number < MAX_PARAGRAPH_LINES; n += 1) {
+    const text = n === here.number ? here.text : doc.line(n).text;
+    if (n > here.number && text.trim() === '') break;
+    for (const [index, step] of bracesOf(text)) {
+      if (n === here.number && index < column) continue;
+      if (step > 0) {
+        inner += 1;
+      } else if (inner > 0) {
+        inner -= 1;
+      } else {
+        open -= 1;
+        if (open === 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The verbatim environment that is still open at the end of `text`, or null.
+ * As for the engine, it opens with exactly `\begin{verbatim}` and is closed
+ * by nothing but exactly `\end{verbatim}`.
+ */
+export function openVerbatim(text) {
+  if (!text.includes('\\begin{')) return null;
+  VERBATIM_OPEN.lastIndex = 0;
+  for (let m = VERBATIM_OPEN.exec(text); m; m = VERBATIM_OPEN.exec(text)) {
+    if (escapedAt(text, m.index) || inert(text, m.index)) continue;
+    const closed = text.indexOf(`\\end{${m[1]}}`, VERBATIM_OPEN.lastIndex);
+    if (closed < 0) return m[1];
+    VERBATIM_OPEN.lastIndex = closed;
+  }
+  return null;
+}
+
+/**
+ * The tokenizer's state just before `pos`, read from the start of the
+ * paragraph: `math` says which formula the position is in (or null), `group`
+ * which special argument. The editor's reflexes ask this in the keystroke
+ * itself; the engine answers the same question for completion (complete.py),
+ * and tests/fixtures/modes.json holds the two to the same answers.
+ */
+export function stateAt(doc, pos) {
+  const last = doc.lineAt(pos);
+  let first = last.number;
+  while (first > 1 && last.number - first < MAX_PARAGRAPH_LINES && doc.line(first - 1).text.trim() !== '') first -= 1;
+  const state = startState();
+  // A blank line ends a paragraph, but not verbatim text: that may be what the paragraph is in.
+  if (first > 1) state.verbatim = openVerbatim(doc.sliceString(0, doc.line(first).from));
+  for (let n = first; n <= last.number; n += 1) {
+    const text = n === last.number ? last.text.slice(0, pos - last.from) : doc.line(n).text;
+    // In the indentation of a line that has text, nothing has been read yet: it is not a blank line.
+    if (n === last.number && text.trim() === '' && last.text.trim() !== '') break;
+    const stream = new StringStream(text, 4, 2);
+    while (!stream.eol()) {
+      stream.start = stream.pos;
+      token(stream, state);
+    }
+  }
+  return state;
+}
+
+/** Is `pos` in a formula, where a formula is what is typed (not in \text{...} or a \label)? */
+export function mathAt(doc, pos) {
+  const line = doc.lineAt(pos);
+  if (inert(line.text, pos - line.from)) return false;         // a comment in a formula is not the formula
+  const state = stateAt(doc, pos);
+  if (state.verbatim !== null || state.expect !== null) return false;
+  const { group } = state;
+  if (group === null) return state.math !== null;
+  if (group.outer) return group.math;                           // \text{if $x$}, inside a formula
+  return state.math !== null && group.kind === 'heading';      // \section{The space $L^2$}
+}
 
 /* ── structure helpers (shared by folding and indentation) ─────────────── */
 
