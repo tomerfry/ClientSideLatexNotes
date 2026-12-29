@@ -78,7 +78,10 @@ function namesOf(event) {
   const place = placeOf(event.code ?? '');
   const system = systemOf(event.keyCode);
   const numbered = Boolean(event.keyCode) && event.keyCode !== 229;
-  const other = system || place;
+  // The key of a US keyboard that this one is: the system's word, and the place only where the
+  // system has none. (A number that is no key of a US keyboard is a word too: the key beside the
+  // left Shift of a German keyboard, and the "!" of a French one, are no keys by their places.)
+  const other = numbered ? system : place;
   const one = (name) => (name ? [[name, Boolean(event.shiftKey)]] : []);
   if (key.length !== 1) {
     // Enter, F2, an arrow: the key is what it is called. A dead key, or one with no name, is what the system takes it for.
@@ -87,8 +90,9 @@ function namesOf(event) {
   if (/^[a-z]$/i.test(key)) return one(key.toLowerCase());
   if (/^[0-9]$/.test(key)) return one(key);
   if (key === ' ') return one('Space');
-  // A letter of another alphabet or with a mark of its own (ü), or what Alt or Option made of the key (˜ from n, @ from l).
-  if (key < '!' || key > '~' || event.altKey) return one(other);
+  // A letter of another alphabet or with a mark of its own (ü), or what Alt or Option made of the key (˜ from n, @ from l):
+  // the key the system takes it for. Where that is no key of a US keyboard, a plain sign typed without Shift names it still.
+  if (key < '!' || key > '~' || event.altKey) return one(other || (key >= '!' && key <= '~' && !event.shiftKey ? key : ''));
   if (!event.shiftKey) {
     // A sign of the key's own, and then the key the system takes it for: the Q key of a Hebrew
     // keyboard types a slash, 1 is typed with Shift on a French keyboard, and the # key of a German

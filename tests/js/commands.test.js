@@ -91,11 +91,15 @@ test('a sign key is the key the system takes it for, and never another by its pl
   // The key beside the left Shift, which a US keyboard does not have, is called by what it types.
   assert.deepEqual(on('IntlBackslash', '<', 226), ['Ctrl-<']);
   assert.deepEqual(on('IntlBackslash', '>', 226, shift), [], 'with Shift it has no name: > is no key of a US keyboard');
+  assert.deepEqual(keysOf({ ...press('IntlBackslash', '<', { altKey: true }), keyCode: 226 }), ['Alt-<']);
   assert.deepEqual(on('Slash', '-', 189, alt), ['Ctrl-Alt--'], 'with Alt it is the minus still');
 
   // French. The slash is Shift and the colon, which is where a US keyboard has the full stop.
   assert.deepEqual(on('Period', '/', 191, shift), ['Ctrl-Shift-/', 'Ctrl-/']);
   assert.deepEqual(on('Slash', '!', 223), ['Ctrl-!'], 'the key in the slash\u2019s place is no slash');
+  assert.deepEqual(on('Slash', '\u00a7', 223, shift), [], 'nor with Shift, where it types a sign no US keyboard has');
+  assert.deepEqual(on('Slash', '!', 223, alt), ['Ctrl-Alt-!'], 'with Alt it is the sign it types still');
+  assert.deepEqual(on('Slash', '\u00a7', 223, { ...shift, ...alt }), []);
   assert.deepEqual(on('BracketRight', '$', 186), ['Ctrl-$', 'Ctrl-;']);
   assert.deepEqual(on('Digit1', '&', 49), ['Ctrl-&', 'Ctrl-1']);
   assert.deepEqual(on('Digit1', '1', 49, shift), ['Ctrl-Shift-1']);
@@ -131,10 +135,20 @@ test('a sign key is the key the system takes it for, and never another by its pl
   assert.deepEqual(on('NumpadDivide', '/', 111), ['Ctrl-/']);
   assert.deepEqual(on('NumpadSubtract', '-', 109), ['Ctrl--']);
   assert.deepEqual(on('NumpadAdd', '+', 107), ['Ctrl-+']);
-  // Firefox has numbers of its own for three of the sign keys.
+  // Firefox has numbers of its own for three of the sign keys,
   assert.deepEqual(on('Minus', '_', 173, shift), ['Ctrl-Shift--']);
   assert.deepEqual(on('Equal', '+', 61, shift), ['Ctrl-Shift-=']);
   assert.deepEqual(on('Semicolon', ':', 59, shift), ['Ctrl-Shift-;']);
+  // and numbers for signs that are no key of a US keyboard: the # and the + of a German one. Such a
+  // key is the sign it types, and no other by its place: with Ctrl the plus is the browser's there too.
+  assert.deepEqual(on('Backslash', '#', 163), ['Ctrl-#']);
+  assert.deepEqual(on('BracketRight', '+', 171), ['Ctrl-+']);
+  assert.deepEqual(on('BracketRight', '*', 171, shift), []);
+  assert.deepEqual(on('Minus', '\u00df', 63), [], 'a key the system has no US name for, which types no plain sign, has no name');
+  // A key the system gives no number for at all goes by its place.
+  assert.deepEqual(on('BracketLeft', '\u00fc', 0), ['Ctrl-[']);
+  assert.deepEqual(on('Equal', 'Dead', 0), ['Ctrl-=']);
+  assert.deepEqual(on('KeyZ', '\u05d6', 0), ['Ctrl-z']);
 
   // So the commands the source comes with are reached as in other editors, and nothing is taken from the browser.
   const commands = createCommands({ mac: false });

@@ -567,7 +567,10 @@ Dvorak keyboard has it, and whatever Caps Lock makes of the letter.
   command has that, and `Mod-/` otherwise. (Only for the signs a US keyboard
   types without Shift, which are the ones commands are written with.)
 - A key's place on a US keyboard (`event.code`) is asked only where the
-  system gives no number for the key.
+  system gives no number for the key. A number that is none of a US
+  keyboard's is the system's word too: the key beside the left Shift of a
+  German keyboard, and the `!` of a French one, are the plain signs they
+  type without Shift, and have no name where they type none.
 
 This is the order in which CodeMirror reads its own keys, so a key does in
 the source what it did before commands had rows, and what it does in other
