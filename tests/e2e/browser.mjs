@@ -6,7 +6,8 @@
  * typing updates the preview, problems are marked, the preview leads back to
  * the source, suggestions open and are taken with the keyboard, notes are
  * kept, found, thrown away, exported and imported, two tabs do not undo each
- * other, and a reload loses nothing.
+ * other, a reload loses nothing, and every setting can be changed, searched
+ * for, put back and carried to another browser, the theme first of all.
  *
  * The run is self-contained: the Python runtime comes from the `pyodide`
  * package installed next to this file instead of the CDN, and the test fails
@@ -16,6 +17,8 @@
  *   node tests/e2e/browser.mjs                   the working tree
  *   node tests/e2e/browser.mjs --site _site      a built site (what CI checks)
  *   ... --channel chrome|msedge|chromium   --headed   --shots <dir>
+ *   ... --grep <words>     only the steps with these words in their name
+ *                          (for a step that stands on its own: most build on the ones before)
  */
 
 import assert from 'node:assert/strict';
@@ -39,6 +42,7 @@ const { values: args } = parseArgs({
     channel: { type: 'string', default: process.env.LEMMA_BROWSER || (process.platform === 'win32' ? 'msedge' : 'chrome') },
     headed: { type: 'boolean', default: false },
     shots: { type: 'string', default: '' },
+    grep: { type: 'string', default: '' },
   },
 });
 
@@ -89,6 +93,7 @@ async function until(read, accept, what, timeout = STEP_TIMEOUT) {
 
 const steps = [];
 async function step(name, run) {
+  if (args.grep && !name.includes(args.grep)) return;
   const started = Date.now();
   try {
     await run();
@@ -158,6 +163,7 @@ const note = page.locator('.preview-host .doc');             // locators see int
 const status = (id) => page.locator(`#status-${id}`).innerText();
 const lemma = (read) => page.evaluate(`(${read})(globalThis.lemma)`);
 const engineReady = () => until(() => status('engine'), (text) => /Engine ready/.test(text), 'the engine to start', BOOT_TIMEOUT);
+const engineReadyIn = (tab) => until(() => tab.locator('#status-engine').innerText(), (text) => /Engine ready/.test(text), 'the engine to start', BOOT_TIMEOUT);
 const settled = () => until(
   () => lemma((app) => !app.compiler.stale && !app.preview.busy && app.compiler.shown !== null),
   Boolean, 'the preview to catch up',
@@ -1142,6 +1148,768 @@ try {
     assert.equal(await tab.locator('.note-row').count(), 1);
     assert.match(await tab.evaluate(() => globalThis.lemma.editor.text), /Kept from the old version/);
     await old.close();
+  });
+
+  /* ── settings and themes: each in a browser of its own, as a new visitor has it ── */
+  const visit = async (viewport = { width: 1280, height: 800 }) => {
+    const visitor = await prepare(await browser.newContext({ viewport, acceptDownloads: true }));
+    const tab = listen(await visitor.newPage());
+    await tab.goto(origin + BASE);
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    const app = (read) => tab.evaluate(`(${read})(globalThis.lemma)`);
+    const setting = (key) => tab.evaluate((name) => globalThis.lemma.settings.get(name), key);
+    const row = (key) => tab.locator(`.setting[data-key="${key}"]`);
+    const root = (read) => tab.evaluate(`(${read})(document.documentElement)`);
+    const token = (name) => tab.evaluate((property) => getComputedStyle(document.documentElement).getPropertyValue(property).trim(), `--${name}`);
+    const shown = () => tab.locator('.setting:visible').evaluateAll((rows) => rows.map((element) => element.dataset.key));
+    const openSettings = async () => {
+      await tab.locator('#open-settings').click();
+      await tab.locator('dialog.settings[open]').waitFor({ timeout: STEP_TIMEOUT });
+      await tab.locator('dialog.settings').evaluate((dialog) => Promise.all(dialog.getAnimations().map((animation) => animation.finished)));   // it has arrived
+    };
+    const closeSettings = async () => {
+      await tab.keyboard.press('Escape');
+      await until(() => tab.locator('dialog.settings').count(), (count) => count === 0, 'the settings to close');
+    };
+    return { visitor, tab, app, setting, row, root, token, shown, openSettings, closeSettings };
+  };
+  const picture2 = async (tab, name) => {
+    if (!args.shots) return;
+    await tab.evaluate(() => Promise.all(document.getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+      .map((animation) => animation.finished.catch(() => {}))));
+    shot += 1;
+    await tab.screenshot({ path: join(resolve(ROOT, args.shots), `${String(shot).padStart(2, '0')}-${name}.png`) });
+  };
+
+  await step('the settings open with a key, list every setting, and find one by a word', async () => {
+    const { visitor, tab, app, shown } = await visit();
+    await tab.locator('.cm-content').click();
+    await tab.keyboard.press('Control+Comma');
+    const dialog = tab.locator('dialog.settings[open]');
+    await dialog.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await tab.evaluate(() => document.activeElement.classList.contains('settings-search')), true, 'ready to search');
+    const all = await app((lemma) => lemma.settings.schema.map((def) => def.key));
+    assert.deepEqual(await shown(), all, 'a row for every setting, in the order of the schema');
+    assert.deepEqual(await tab.locator('.settings-cat > span:first-child').allInnerTexts(), ['Appearance', 'Editor', 'Autocomplete', 'Preview', 'Document', 'Layout', 'Notes', 'Engine']);
+    assert.equal(await tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), 'Appearance');
+    // Every control has a name: its label, or one of its own.
+    const unnamed = await dialog.locator('input:not([type="hidden"]), select, textarea, button').evaluateAll((controls) => controls
+      .filter((control) => !(control.labels?.length || control.getAttribute('aria-label') || control.getAttribute('aria-labelledby') || control.textContent.trim() || control.title))
+      .map((control) => control.outerHTML.slice(0, 80)));
+    assert.deepEqual(unnamed, []);
+    await picture2(tab, 'settings');
+
+    await tab.keyboard.type('trash');
+    assert.deepEqual(await shown(), ['notes.trashDays']);
+    assert.equal(await tab.locator('.setting[data-key="notes.trashDays"] mark').first().innerText(), 'trash');
+    assert.deepEqual(await tab.locator('.settings-cat:not(:disabled) > span:first-child').allInnerTexts(), ['Notes']);
+    await tab.locator('.settings-search').fill('no such thing');
+    assert.deepEqual(await shown(), []);
+    assert.match(await tab.locator('.settings-main .panel-empty').innerText(), /No setting has \u201cno such thing\u201d/);
+    // Escape takes the search back first, and leaves the dialog open.
+    await tab.keyboard.press('Escape');
+    assert.equal(await tab.locator('.settings-search').inputValue(), '');
+    assert.equal(await dialog.count(), 1);
+    assert.equal((await shown()).length, all.length);
+
+    // A category is a place in the list: its button goes there, and scrolling there marks it.
+    await tab.locator('.settings-cat', { hasText: 'Preview' }).click();
+    await until(() => tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), (name) => name === 'Preview', 'the list to arrive at Preview');
+    const list = await tab.locator('.settings-main').boundingBox();
+    await until(
+      async () => (await tab.locator('.settings-category[aria-label="Preview"] h3').boundingBox()).y - list.y,
+      (below) => below >= 0 && below < 30,
+      'the heading of Preview to be at the top of the list',
+    );
+    assert.deepEqual((await shown()).length, all.length, 'nothing was hidden to get there');
+    // The keys go on from there, as after a link to a place in a page: the heading has them, and Tab leads into the category.
+    assert.deepEqual(await tab.evaluate(() => [document.activeElement.tagName, document.activeElement.textContent]), ['H3', 'Preview']);
+    await tab.keyboard.press('Tab');
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.settings-category')?.getAttribute('aria-label')), 'Preview');
+    // A control that the keys come back to from below is not left under the heading that stays at the top.
+    const clear = await tab.evaluate(() => {
+      const main = document.querySelector('.settings-main');
+      const control = document.querySelector('.setting[data-key="preview.lineHeight"] .setting-number');
+      main.scrollTop = main.scrollHeight;
+      control.focus();
+      return control.getBoundingClientRect().top - control.closest('.settings-category').querySelector('header').getBoundingClientRect().bottom;
+    });
+    assert.ok(clear >= 0, `the control is ${-clear}px under the heading`);
+    await tab.locator('.settings-main').evaluate((main) => { main.scrollTop = main.scrollHeight; });
+    await until(() => tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), (name) => name === 'Engine', 'the last category to be marked at the end');
+
+    // The keys of the application wait while the dialog is open; Escape closes it and gives the focus back.
+    await tab.keyboard.press('Control+Alt+n');
+    assert.equal(await tab.locator('.note-row').count(), 1, 'no note was made behind the dialog');
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('dialog.settings').count(), (count) => count === 0, 'the settings to close');
+    assert.equal(await tab.evaluate(() => document.activeElement.closest('.cm-editor') !== null), true, 'the focus is back in the note');
+    await visitor.close();
+  });
+
+  await step('a theme is chosen by its picture, and the whole page takes its colours', async () => {
+    const { visitor, tab, app, setting, row, root, token, openSettings, closeSettings } = await visit();
+    const theme = () => root((html) => html.dataset.theme);
+    const dark = () => app((lemma) => lemma.editor.view.state.facet(lemma.editor.view.constructor.darkTheme));
+    const paperOf = () => tab.locator('.pane-preview').evaluate((pane) => getComputedStyle(pane).backgroundColor);
+    assert.equal(await theme(), 'chalkboard');
+    assert.equal(await dark(), true);
+    await engineReadyIn(tab);
+
+    await openSettings();
+    assert.equal(await tab.locator('.theme-card').count(), 8, 'seven themes, and the system\u2019s');
+    assert.equal(await tab.locator('.theme-card[aria-checked="true"]').getAttribute('data-value'), 'chalkboard');
+    // Each picture is drawn in the colours of its own theme, whatever theme is on.
+    const samples = await tab.locator('.theme-card .theme-sample-source').evaluateAll((sources) => sources.map((source) => getComputedStyle(source).backgroundColor));
+    assert.equal(new Set(samples).size, 7);
+    await picture2(tab, 'themes');
+
+    await tab.locator('.theme-card[data-value="paper"]').click();
+    assert.equal(await theme(), 'paper');
+    assert.equal(await root((html) => html.dataset.pattern), 'squares');
+    assert.equal(await token('bg'), '#f1f4f7');
+    assert.equal(await tab.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(241, 244, 247)');
+    assert.equal(await paperOf(), 'rgb(253, 253, 251)');
+    assert.equal(await tab.locator('.preview-host .doc').evaluate((doc) => getComputedStyle(doc).color), 'rgb(20, 29, 39)', 'the note is written in the theme\u2019s ink');
+    assert.equal(await root((html) => getComputedStyle(html).colorScheme), 'light');
+    assert.equal(await dark(), false, 'the editor knows that it is light now');
+    assert.equal(await tab.locator('meta[name="theme-color"]').getAttribute('content'), '#f9fafc');
+    assert.match(await tab.locator('.preview-scroll').evaluate((scroller) => getComputedStyle(scroller).backgroundImage), /linear-gradient/);
+    assert.equal(await row('appearance.theme').getAttribute('data-changed'), '');
+    assert.equal(await tab.locator('.settings-cat', { hasText: 'Appearance' }).locator('.settings-cat-count').innerText(), '1');
+
+    // The arrow keys go from one theme to the next.
+    await tab.locator('.theme-card[data-value="paper"]').focus();
+    await tab.keyboard.press('ArrowRight');
+    assert.equal(await theme(), 'manuscript');
+    assert.equal(await root((html) => html.dataset.pattern), 'none');
+    assert.equal(await tab.locator('.preview-scroll').evaluate((scroller) => getComputedStyle(scroller).backgroundImage), 'none');
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'manuscript');
+    await tab.keyboard.press('ArrowLeft');
+    assert.equal(await theme(), 'paper');
+
+    // The paper is the theme's, or one's own.
+    await row('appearance.pattern').locator('select').selectOption({ label: 'Dots' });
+    assert.match(await tab.locator('.preview-scroll').evaluate((scroller) => getComputedStyle(scroller).backgroundImage), /radial-gradient/);
+    await row('appearance.pattern').locator('.setting-reset').click();
+    assert.equal(await setting('appearance.pattern'), 'theme');
+
+    // "Match the system" is light by day and dark by night, with the themes chosen for each.
+    await tab.locator('.theme-card[data-value="auto"]').click();
+    await tab.emulateMedia({ colorScheme: 'dark' });
+    await until(theme, (id) => id === 'chalkboard', 'the dark theme with a dark system');
+    assert.equal(await dark(), true);
+    await tab.emulateMedia({ colorScheme: 'light' });
+    await until(theme, (id) => id === 'paper', 'the light theme with a light system');
+    await row('appearance.themeLight').locator('select').selectOption({ label: 'Daylight' });
+    assert.equal(await theme(), 'daylight');
+    assert.equal(await token('bg'), '#ffffff');
+    await closeSettings();
+    await picture2(tab, 'daylight');
+
+    // From the top bar as well: the menu names the themes and marks the one that is on.
+    await tab.locator('#theme-menu').click();
+    assert.equal(await tab.locator('.menu [role="menuitemradio"][aria-checked="true"]').innerText(), 'Match the system');
+    await tab.locator('.menu-item', { hasText: 'Monokai' }).click();
+    assert.equal(await theme(), 'monokai');
+    assert.equal(await token('accent'), '#f92672');
+    assert.equal(await dark(), true);
+    await picture2(tab, 'monokai');
+
+    // "Colours, fonts, paper" opens the settings at the themes, with the keys on the theme that is on.
+    await tab.locator('#theme-menu').click();
+    await tab.locator('.menu-item', { hasText: 'Colours, fonts, paper' }).click();
+    await tab.locator('dialog.settings[open]').waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'monokai');
+    await tab.keyboard.press('ArrowRight');
+    assert.equal(await theme(), 'midnight', 'the theme after it, not the one after the first');
+    await visitor.close();
+  });
+
+  await step('the chosen theme is on the page before the application has started', async () => {
+    const { visitor, tab, app } = await visit();
+    await app((lemma) => {
+      lemma.settings.set('appearance.theme', 'daylight');
+      lemma.settings.set('appearance.colors', { bg: '#fffdf5' });
+    });
+    // The application is held back: what the page looks like until then is the early script's doing.
+    let release;
+    const held = new Promise((resolveHeld) => { release = resolveHeld; });
+    await tab.route('**/src/main.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await tab.goto(origin + BASE, { waitUntil: 'commit' });
+    const early = await until(
+      () => tab.evaluate(() => ({
+        theme: document.documentElement.dataset.theme,
+        background: document.body ? getComputedStyle(document.body).backgroundColor : '',
+        started: 'lemma' in globalThis,
+        sheets: document.styleSheets.length,
+      })),
+      (seen) => seen.background === 'rgb(255, 253, 245)',
+      'the page to be drawn in the chosen colours',
+    );
+    assert.deepEqual([early.theme, early.started], ['daylight', false]);
+    release();
+    await tab.locator('.note-row').first().waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), 'daylight');
+    assert.equal(await tab.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 253, 245)');
+    await visitor.close();
+  });
+
+  await step('numbers, switches and choices change the page as they are set, and can be put back', async () => {
+    const { visitor, tab, setting, row, root, shown, openSettings, closeSettings } = await visit();
+    const editorFont = () => tab.locator('.cm-editor').evaluate((editor) => getComputedStyle(editor).fontSize);
+    await openSettings();
+
+    // A number: written out, or slid to. It is held to its limits, and nonsense is refused.
+    const size = row('editor.fontSize').locator('.setting-number');
+    assert.equal(await size.inputValue(), '14');
+    await size.fill('18');
+    await size.press('Enter');
+    assert.equal(await editorFont(), '18px');
+    assert.equal(await row('editor.fontSize').locator('.setting-range').inputValue(), '18');
+    await row('editor.fontSize').locator('.setting-range').focus();
+    await tab.keyboard.press('ArrowRight');
+    assert.equal(await setting('editor.fontSize'), 19);
+    assert.equal(await size.inputValue(), '19');
+    await size.fill('500');
+    await size.press('Enter');
+    assert.equal(await setting('editor.fontSize'), 32);
+    assert.equal(await size.inputValue(), '32', 'the field shows what the setting became');
+    await size.fill('999');
+    await size.press('Enter');
+    assert.equal(await size.inputValue(), '32', 'and what it still is, when it was at its limit already');
+    await size.fill('');
+    await size.press('Enter');
+    assert.equal(await setting('editor.fontSize'), 32);
+    assert.equal(await row('editor.fontSize').locator('.setting-problem').innerText(), 'It has to be a number.');
+    assert.equal(await size.inputValue(), '32');
+    await size.fill('16');
+    await size.press('Enter');
+    assert.equal(await row('editor.fontSize').locator('.setting-problem').isVisible(), false);
+
+    // A switch, a choice, a line of text.
+    assert.equal(await tab.locator('.cm-lineNumbers').count(), 1);
+    await row('editor.lineNumbers').locator('.switch').click();
+    assert.equal(await tab.locator('.cm-lineNumbers').count(), 0);
+    await row('layout.previewSide').locator('select').selectOption({ label: 'Below the editor' });
+    assert.equal(await tab.locator('#workspace').getAttribute('data-side'), 'below');
+    // The size of the interface's text is the size of all of it: the bars, the lists, this dialog.
+    const sizes = () => tab.evaluate(() => ['.statusbar', '.note-name', '.brand-tag', '.settings-category h3', '.settings-section > h4', '.setting-desc', '.setting-text-field', '.settings-cat']
+      .map((selector) => Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)));
+    const drawn = await sizes();
+    await row('appearance.uiFontSize').locator('.setting-number').fill('15');
+    await row('appearance.uiFontSize').locator('.setting-number').press('Enter');
+    assert.equal(await tab.evaluate(() => getComputedStyle(document.body).fontSize), '15px');
+    for (const [index, size] of (await sizes()).entries()) assert.ok(Math.abs(size / drawn[index] - 15 / 13) < 0.005, `text of ${drawn[index]}px is ${size}px at 15`);
+    await row('appearance.uiFontSize').locator('.setting-number').fill('18');
+    await row('appearance.uiFontSize').locator('.setting-number').press('Enter');
+    // At the largest size nothing of the dialog is pushed out of it.
+    for (const selector of ['.settings-head', '.settings-nav', '.settings-main', '.settings-foot']) {
+      const [scroll, client] = await tab.locator(selector).evaluate((element) => [element.scrollWidth, element.clientWidth]);
+      assert.ok(scroll <= client, `${selector} is ${scroll} wide in ${client} at 18`);
+    }
+    await picture2(tab, 'settings-large-text');
+    await row('appearance.uiFontSize').locator('.setting-number').fill('15');
+    await row('appearance.uiFontSize').locator('.setting-number').press('Enter');
+    await row('appearance.uiFont').locator('input').fill('Verdana, sans-serif');
+    await row('appearance.uiFont').locator('input').press('Enter');
+    assert.match(await tab.evaluate(() => getComputedStyle(document.body).fontFamily), /^Verdana/);
+    await row('preview.fontFamily').locator('input').fill('Georgia, serif');
+    await row('preview.fontFamily').locator('input').press('Enter');
+    assert.match(await tab.locator('.preview-host .doc').evaluate((doc) => getComputedStyle(doc).fontFamily), /^Georgia/);
+    await row('document.preamble').locator('textarea').fill('\\newcommand{\\R}{\\mathbb{R}}');
+    await until(() => setting('document.preamble'), (text) => text === '\\newcommand{\\R}{\\mathbb{R}}', 'the preamble to be taken a moment after it is typed');
+
+    // Motion can be stilled: in the page, and in the note, which is in a tree of its own.
+    await row('appearance.motion').locator('select').selectOption({ label: 'Keep still' });
+    assert.equal(await root((html) => html.dataset.motion), 'reduced');
+    assert.equal(await tab.locator('.preview-host .page').evaluate((element) => element.classList.contains('still')), true);
+    assert.equal(await row('editor.lineNumbers').locator('.switch').evaluate((element) => getComputedStyle(element, '::after').transitionProperty), 'none');
+    // Two things stay, because neither is motion. A note that is compiled again waits a moment
+    // before it dims (or it would blink at every key), and the place a jump leads to is marked.
+    // (On a page of the test's own beside the note's, styled as the note's is: the note may be compiled meanwhile.)
+    const [dims, marked] = await tab.locator('.preview-host .page').evaluate(async (page) => {
+      const copy = page.cloneNode(false);
+      const doc = Object.assign(document.createElement('div'), { className: 'doc' });
+      const line = Object.assign(document.createElement('p'), { textContent: 'A line of the note.' });
+      doc.append(line);
+      copy.append(doc);
+      page.after(copy);
+      const opacity = () => getComputedStyle(doc).opacity;
+      copy.classList.remove('stale');
+      const before = opacity();
+      copy.classList.add('stale');
+      const atOnce = opacity();
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      const later = opacity();
+      copy.classList.remove('stale');
+      const after = opacity();
+      line.classList.add('flash');
+      const style = getComputedStyle(line);
+      const flash = [style.animationName, style.animationDuration, style.backgroundColor !== 'rgba(0, 0, 0, 0)'];
+      copy.remove();
+      return [[before, atOnce, later, after], flash];
+    });
+    assert.deepEqual(dims, ['1', '1', '0.38', '1']);
+    assert.deepEqual(marked, ['flash-still', '1.4s', true]);
+
+    // What was changed is marked, counted, and can be the only thing shown.
+    // (The last of them is the test's own: where it keeps the Python runtime.)
+    const changed = [
+      'appearance.uiFontSize', 'appearance.uiFont', 'appearance.motion', 'editor.fontSize', 'editor.lineNumbers', 'preview.fontFamily',
+      'document.preamble', 'layout.previewSide', 'engine.pyodideUrl',
+    ];
+    assert.deepEqual(await tab.locator('.setting[data-changed]').evaluateAll((rows) => rows.map((element) => element.dataset.key)), changed);
+    assert.equal(await tab.locator('.settings-cat', { hasText: 'Editor' }).locator('.settings-cat-count').innerText(), '2');
+    await tab.locator('#settings-only-changed').check();
+    assert.deepEqual(await shown(), changed);
+    assert.match(await tab.locator('.settings-only').innerText(), /\(9\)/);
+
+    // Back to the default: one setting, a category, everything. Each is said in the dialog, and can be taken back.
+    const focused = () => tab.evaluate(() => document.activeElement.closest('.setting')?.dataset.key ?? document.activeElement.className);
+    const said = () => tab.locator('.settings-notice-text').innerText();
+    const undo = tab.locator('.settings-notice').getByRole('button', { name: 'Undo' });
+    await row('appearance.uiFont').locator('.setting-reset').focus();
+    await tab.keyboard.press('Enter');
+    assert.equal(await setting('appearance.uiFont'), '');
+    // The row is not one of those that were changed any more. It stays while it is worked on, and the focus in it.
+    assert.equal(await focused(), 'appearance.uiFont');
+    assert.equal(await said(), '\u201cInterface font\u201d is back to its default.');
+    await undo.click();
+    assert.equal(await setting('appearance.uiFont'), 'Verdana, sans-serif');
+    assert.equal(await said(), 'Taken back.');
+    assert.equal(await undo.isVisible(), false);
+    await row('appearance.uiFont').locator('.setting-reset').click();
+    await row('editor.lineNumbers').locator('.setting-reset').click();
+    assert.equal(await tab.locator('.cm-lineNumbers').count(), 1);
+    // A slider that passes its default on the way keeps its row under the hand.
+    await row('editor.fontSize').locator('.setting-range').focus();
+    await tab.keyboard.press('ArrowLeft');
+    await tab.keyboard.press('ArrowLeft');
+    assert.equal(await setting('editor.fontSize'), 14, 'at its default, on the way');
+    assert.equal(await focused(), 'editor.fontSize');
+    await tab.keyboard.press('ArrowLeft');
+    assert.equal(await setting('editor.fontSize'), 13);
+    assert.deepEqual(await shown(), changed, 'what is put back stays in sight until the list is asked for again');
+    await tab.locator('#settings-only-changed').uncheck();
+    await tab.locator('#settings-only-changed').check();
+    assert.deepEqual(await shown(), changed.filter((key) => key !== 'editor.lineNumbers' && key !== 'appearance.uiFont'), 'and then it has left the list of what was changed');
+    await tab.locator('#settings-only-changed').uncheck();
+    await row('appearance.uiFontSize').locator('.setting-reset').click();
+    assert.equal(await focused(), 'appearance.uiFontSize', 'the focus stays in the row');
+    assert.equal(await tab.evaluate(() => getComputedStyle(document.body).fontSize), '13px');
+
+    // "Defaults" puts back what is in sight: under a search, the rows that the search shows.
+    await row('editor.lineNumbers').locator('.switch').click();
+    await tab.locator('.settings-search').fill('line numbers');
+    assert.deepEqual(await shown(), ['editor.lineNumbers']);
+    const defaults = tab.locator('.settings-category[aria-label="Editor"] .settings-restore');
+    assert.equal(await defaults.getAttribute('title'), 'Put the 1 setting of Editor shown here back to its default');
+    await defaults.click();
+    assert.deepEqual([await setting('editor.lineNumbers'), await setting('editor.fontSize')], [true, 13], 'what the search hides is left alone');
+    assert.equal(await said(), 'Editor: 1 setting is back to its default.');
+    await undo.click();
+    assert.equal(await setting('editor.lineNumbers'), false);
+    await tab.locator('.settings-search').fill('');
+    assert.equal(await defaults.getAttribute('title'), 'Put every setting of Editor back to its default');
+    await defaults.click();
+    // At once, although motion is stilled: a change that is not animated is not a short animation either.
+    assert.equal(await editorFont(), '14px');
+    assert.equal(await tab.locator('.cm-lineNumbers').count(), 1);
+    assert.equal(await said(), 'Editor: 2 settings are back to their defaults.');
+
+    await tab.getByRole('button', { name: 'Reset everything' }).click();
+    const question = tab.locator('dialog.dialog:not(.settings)');
+    assert.match(await question.locator('.dialog-title').innerText(), /Put every setting back/);
+    assert.match(await question.locator('.dialog-text').innerText(), /nothing leaves the trash sooner than it would have/);
+    await tab.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await setting('layout.previewSide'), 'below', 'not without a yes');
+    await tab.getByRole('button', { name: 'Reset everything' }).click();
+    await question.getByRole('button', { name: 'Reset everything' }).click();
+    await until(() => tab.evaluate(() => Object.keys(globalThis.lemma.settings.overrides())), (keys) => keys.length === 0, 'every setting to be as it came');
+    assert.equal(await focused(), 'settings-main');
+    assert.equal(await tab.locator('#workspace').getAttribute('data-side'), 'right');
+    assert.equal(await root((html) => html.dataset.motion), undefined);
+    assert.equal(await tab.locator('.setting[data-changed]').count(), 0);
+    assert.equal(await tab.getByRole('button', { name: 'Reset everything' }).isDisabled(), true);
+    assert.equal(await said(), 'Every setting is back to its default.');
+    await undo.click();
+    assert.deepEqual([await setting('layout.previewSide'), await setting('appearance.motion'), await setting('document.preamble')], ['below', 'reduced', '\\newcommand{\\R}{\\mathbb{R}}'], 'all of it can be taken back');
+    assert.equal(await tab.getByRole('button', { name: 'Reset everything' }).isDisabled(), false);
+
+    // When the browser will not store the settings, that is said where it can be read.
+    await tab.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+    });
+    await row('editor.lineNumbers').locator('.switch').click();
+    assert.match(await said(), /^The settings could not be stored/);
+    assert.equal(await tab.locator('.settings-notice').getAttribute('data-tone'), 'error');
+    assert.equal(await tab.locator('.settings-notice [role="alert"]').innerText(), await said(), 'and it is said aloud at once');
+    assert.equal(await tab.locator('.cm-lineNumbers').count(), 0, 'what was set holds all the same');
+    await closeSettings();
+    await visitor.close();
+  });
+
+  await step('colours and the table of shortcuts are changed row by row', async () => {
+    const { visitor, tab, setting, row, token, openSettings, closeSettings } = await visit();
+    await engineReadyIn(tab);
+    await openSettings();
+
+    // An accent of one's own: the colour, and the ink that reads on it.
+    const accent = row('appearance.accent');
+    assert.equal(await accent.locator('.setting-hex').inputValue(), '');
+    assert.equal(await accent.locator('.setting-well').inputValue(), '#f3d67a', 'the well shows the theme\u2019s accent while there is none of one\u2019s own');
+    await accent.locator('.setting-hex').fill('#FF0000');
+    await accent.locator('.setting-hex').press('Enter');
+    assert.equal(await setting('appearance.accent'), '#ff0000');
+    assert.deepEqual([await token('accent'), await token('accent-ink'), await token('doc-accent')], ['#ff0000', '#111111', '#ff0000']);
+    await accent.locator('.setting-hex').fill('red');
+    await accent.locator('.setting-hex').press('Enter');
+    assert.match(await accent.locator('.setting-problem').innerText(), /#1a2b3c/);
+    assert.equal(await setting('appearance.accent'), '#ff0000');
+    assert.equal(await accent.locator('.setting-hex').inputValue(), '#ff0000');
+    // The ink is worked out for a colour that is all there: one that lets the background through is not an accent.
+    await accent.locator('.setting-hex').fill('#ff000040');
+    await accent.locator('.setting-hex').press('Enter');
+    assert.match(await accent.locator('.setting-problem').innerText(), /solid colour/);
+    assert.equal(await setting('appearance.accent'), '#ff0000');
+    // An accent is one colour for every theme: where it will be hard to see in this one, that is said. It is still set.
+    await accent.locator('.setting-hex').fill('#1c2a26');
+    await accent.locator('.setting-hex').press('Enter');
+    assert.equal(await setting('appearance.accent'), '#1c2a26');
+    assert.match(await accent.locator('.setting-remark').innerText(), /^In this theme the colour is close to the (background|paper of the note) \(1\.\d : 1\), and will be hard to see there\.$/);
+    await tab.evaluate(() => globalThis.lemma.settings.set('appearance.theme', 'daylight'));
+    assert.equal(await accent.locator('.setting-remark').isVisible(), false, 'in a light theme it is not');
+    await tab.evaluate(() => globalThis.lemma.settings.reset('appearance.theme'));
+    assert.equal(await accent.locator('.setting-remark').isVisible(), true);
+    await accent.locator('.setting-reset').click();
+    assert.equal(await accent.locator('.setting-remark').isVisible(), false);
+    assert.equal(await token('accent'), '#f3d67a');
+
+    // Any one colour of the theme: it begins as the theme has it, and is taken out again.
+    const colors = row('appearance.colors');
+    await colors.getByRole('button', { name: 'Replace a colour' }).click();
+    assert.deepEqual(await setting('appearance.colors'), { bg: '#16201d' });
+    assert.equal(await tab.evaluate(() => document.activeElement.tagName), 'SELECT');
+    await colors.locator('.setting-table-row.colors .setting-hex').fill('#000000');
+    await colors.locator('.setting-table-row.colors .setting-hex').press('Enter');
+    assert.equal(await tab.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+    // The row is given another colour to replace: it begins again as the theme has that one. The black
+    // that was chosen for the background is not a colour for the paper because the paper was named.
+    const paper = (await token('paper')).toLowerCase();
+    const colorRows = colors.locator('.setting-table-row.colors:not(.setting-table-head)');
+    await colorRows.locator('select').selectOption({ label: 'Note: paper' });
+    assert.deepEqual(await setting('appearance.colors'), { paper });
+    assert.equal(await colorRows.locator('.setting-hex').inputValue(), paper);
+    assert.equal(await token('bg'), '#16201d', 'the background is the theme\u2019s again');
+    await colorRows.locator('.setting-hex').fill('#000000');
+    await colorRows.locator('.setting-hex').press('Enter');
+    assert.equal(await tab.locator('.pane-preview').evaluate((pane) => getComputedStyle(pane).backgroundColor), 'rgb(0, 0, 0)');
+    await colors.getByRole('button', { name: 'Replace a colour' }).click();
+    assert.deepEqual(Object.keys(await setting('appearance.colors')), ['paper', 'bg']);
+    assert.equal(await colors.locator('.setting-table-row.colors select').first().locator('option').count(), await colors.locator('.setting-table-row.colors select').last().locator('option').count(), 'a colour is offered in one row only');
+
+    // What cannot be a colour stays where it was typed, is marked, and is said; the other row is set all the same.
+    const second = colorRows.nth(1);
+    await second.locator('.setting-hex').fill('red');
+    await second.locator('.setting-hex').press('Enter');
+    assert.deepEqual(await setting('appearance.colors'), { paper: '#000000' });
+    assert.equal(await second.locator('.setting-hex').inputValue(), 'red');
+    assert.equal(await second.locator('.setting-hex').getAttribute('aria-invalid'), 'true');
+    assert.match(await colors.locator('.setting-problem').innerText(), /^Left out: \u201cred\u201d is not a colour/);
+    await picture2(tab, 'settings-colours');
+    // Text is read on a background: that one has to be all there. The selection is laid over the text,
+    // and stays as thin as it was when another colour is chosen for it in the well.
+    await second.locator('.setting-hex').fill('#10101080');
+    await second.locator('.setting-hex').press('Enter');
+    assert.match(await colors.locator('.setting-problem').innerText(), /^Left out: Background has to be a solid colour/);
+    await second.locator('select').selectOption({ label: 'Selection' });
+    assert.equal(await colors.locator('.setting-problem').isVisible(), false);
+    const thin = (await setting('appearance.colors')).selection;
+    assert.match(thin, /^#[0-9a-f]{8}$/, 'it begins as the theme has it, which lets the text through');
+    await colorRows.nth(1).locator('.setting-well').fill('#ff0000');
+    assert.equal((await setting('appearance.colors')).selection, `#ff0000${thin.slice(7)}`);
+    await colors.getByRole('button', { name: /^Remove/ }).first().click();
+    await colors.getByRole('button', { name: /^Remove/ }).first().click();
+    assert.deepEqual(await setting('appearance.colors'), {});
+    assert.equal(await row('appearance.colors').getAttribute('data-changed'), null);
+
+    // The table of math shortcuts: a row is added, and what is wrong with one is said.
+    const table = row('editor.mathShortcutTable');
+    const before = Object.keys(await setting('editor.mathShortcutTable')).length;
+    await table.locator('summary').click();
+    assert.equal(await table.locator('.setting-table-row:not(.setting-table-head)').count(), before);
+    await table.getByRole('button', { name: 'Add a row' }).click();
+    await tab.keyboard.type('~=');
+    await tab.keyboard.press('Tab');
+    await tab.keyboard.type('\\approx ');
+    await tab.keyboard.press('Tab');
+    assert.equal((await setting('editor.mathShortcutTable'))['~='], '\\approx ');
+    assert.match(await table.locator('summary').innerText(), new RegExp(`^${before + 1} rows`));
+    await table.getByRole('button', { name: 'Add a row' }).click();
+    await tab.keyboard.type('x');
+    await tab.keyboard.press('Tab');
+    await tab.keyboard.type('\\times ');
+    await tab.keyboard.press('Tab');
+    assert.match(await table.locator('.setting-problem').innerText(), /\u201cx\u201d does nothing: What is typed has to be 2 to 8 characters long/);
+    assert.equal(await table.locator('.setting-table-row input[aria-invalid="true"]').count(), 2);
+    // A name that is in the table already: the second row is marked and left out, and the first one stands.
+    const rowsOf = table.locator('.setting-table-row:not(.setting-table-head)');
+    const lastName = () => rowsOf.last().locator('input').first();
+    const lastValue = () => rowsOf.last().locator('input').nth(1);
+    await lastName().fill('~=');
+    await lastName().press('Tab');
+    assert.match(await table.locator('.setting-problem').innerText(), /\u201c~=\u201d is in the table twice: the second one is left out/);
+    assert.deepEqual(await rowsOf.evaluateAll((list) => list.slice(-2).map((element) => element.querySelector('input').getAttribute('aria-invalid'))), [null, 'true']);
+    let now = await setting('editor.mathShortcutTable');
+    assert.deepEqual([now['~='], 'x' in now, Object.keys(now).length], ['\\approx ', false, before + 1]);
+    // A row that waits to be put right does not hold the table: what is typed into the others is set.
+    await rowsOf.nth(before).locator('input').nth(1).fill('\\simeq ');
+    await rowsOf.nth(before).locator('input').nth(1).press('Tab');
+    assert.equal((await setting('editor.mathShortcutTable'))['~='], '\\simeq ');
+    assert.equal(await rowsOf.count(), before + 2, 'and the row that waits is still on screen');
+    await picture2(tab, 'settings-table');
+    // More than a row can hold is not thrown away either: it is said, and stays to be shortened.
+    await lastName().fill('zz');
+    await lastValue().fill('x'.repeat(2100));
+    await lastValue().press('Tab');
+    assert.match(await table.locator('.setting-problem').innerText(), /^Left out: what \u201czz\u201d stands for can be 2000 characters long at most/);
+    assert.equal((await lastValue().inputValue()).length, 2100);
+    assert.equal('zz' in await setting('editor.mathShortcutTable'), false);
+    await table.getByRole('button', { name: /^Remove/ }).last().click();
+    assert.equal(await table.locator('.setting-problem').isVisible(), false);
+    // A name made of digits does not send its row to the top of the table, nor the focus away from it.
+    await table.getByRole('button', { name: 'Add a row' }).click();
+    await tab.keyboard.type('12');
+    await tab.keyboard.press('Tab');
+    await tab.keyboard.type('\\frac{1}{2}');
+    await tab.keyboard.press('Tab');
+    now = await setting('editor.mathShortcutTable');
+    assert.equal(now['12'], '\\frac{1}{2}', 'the keys were still in the row when its second half was typed');
+    assert.equal(await lastName().inputValue(), '12', 'and the row is where it was added');
+    await table.getByRole('button', { name: /^Remove/ }).last().click();
+    assert.equal(await table.locator('.setting-problem').isVisible(), false);
+    assert.equal(Object.keys(await setting('editor.mathShortcutTable')).length, before + 1);
+    await closeSettings();
+
+    // And the new shortcut works where it is typed.
+    await tab.locator('.cm-content').click();
+    await tab.keyboard.press('Control+End');
+    await tab.keyboard.type('\n\n$a ~=', { delay: 5 });
+    assert.match(await tab.evaluate(() => globalThis.lemma.editor.text.split('\n').pop()), /^\$a \\simeq \$$/);
+    await visitor.close();
+  });
+
+  await step('settings are written as JSON, and travel as a file', async () => {
+    const { visitor, tab, setting, openSettings, closeSettings } = await visit();
+    const runtime = await setting('engine.pyodideUrl');
+    const elsewhere = 'https://runtime.example.net/pyodide/';
+    const said = () => tab.locator('.settings-notice-text').innerText();
+    const undo = tab.locator('.settings-notice').getByRole('button', { name: 'Undo' });
+    const problem = tab.locator('.settings-json > .setting-problem');
+    const question = tab.locator('dialog.dialog:not(.settings)');
+    await openSettings();
+    await tab.getByRole('button', { name: 'As JSON' }).click();
+    const text = tab.locator('.settings-json-text');
+    assert.deepEqual(JSON.parse(await text.inputValue()), { 'engine.pyodideUrl': runtime });
+    assert.equal(await tab.locator('.settings-main').isVisible(), false);
+
+    // All of it or none of it: with a line that cannot be, nothing changes, and what was typed is still there.
+    const typed = JSON.stringify({ 'engine.pyodideUrl': runtime, 'editor.fontSize': 20, 'editor.tabSize': 'wide', 'no.such': 1 });
+    await text.fill(typed);
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.equal(await setting('editor.fontSize'), 14);
+    assert.match(await problem.innerText(), /^Nothing was applied\. 2 lines cannot be:/);
+    assert.deepEqual(await problem.locator('li').allInnerTexts(), ['editor.tabSize It has to be a number.', 'no.such There is no setting of this name.']);
+    assert.equal(await text.inputValue(), typed);
+    await picture2(tab, 'settings-json');
+    await text.fill('{ "editor.fontSize": ');
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.match(await problem.innerText(), /^This is not JSON/);
+    await text.fill('[1, 2]');
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.match(await problem.innerText(), /Settings are written as/);
+    assert.equal(await text.inputValue(), '[1, 2]');
+    await text.fill(JSON.stringify({ 'engine.pyodideUrl': runtime, 'editor.fontSize': 20 }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.equal(await setting('editor.fontSize'), 20);
+    assert.equal(await problem.isVisible(), false);
+    assert.equal(await said(), 'Applied: 1 setting changed.');
+    assert.deepEqual(JSON.parse(await text.inputValue()), { 'editor.fontSize': 20, 'engine.pyodideUrl': runtime }, 'what is shown is what is set');
+
+    // Where the Python runtime is downloaded from decides what runs in the page: pasted text does not
+    // change that without a question, which shows the address in full and has "no" at hand.
+    await text.fill(JSON.stringify({ 'engine.pyodideUrl': elsewhere, 'editor.fontSize': 22 }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.equal(await question.locator('.dialog-title').innerText(), 'Change what this page loads?');
+    assert.equal(await question.locator('.dialog-list code').innerText(), elsewhere);
+    assert.equal(await tab.evaluate(() => document.activeElement.textContent), 'Leave it as it is');
+    await tab.keyboard.press('Enter');
+    await until(() => problem.innerText(), (message) => /^Nothing was applied\. \u201cPython runtime URL\u201d would have changed\./.test(message), 'the answer to be said');
+    assert.deepEqual([await setting('engine.pyodideUrl'), await setting('editor.fontSize')], [runtime, 20]);
+    // An address that could not be one is refused outright, like any value that cannot be.
+    await text.fill(JSON.stringify({ 'engine.pyodideUrl': 'http://runtime.example.net/pyodide/' }));
+    await tab.getByRole('button', { name: 'Apply' }).click();
+    assert.match(await problem.locator('li').innerText(), /^engine\.pyodideUrl It has to be an https:\/\/ address/);
+    assert.equal(await question.count(), 0);
+
+    // What is written here by hand is not written over when a setting changes meanwhile: that is said, with a way to read them again.
+    await tab.evaluate(() => globalThis.lemma.settings.set('editor.tabSize', 4));
+    assert.match(await text.inputValue(), /^\{"engine\.pyodideUrl":"http:\/\/runtime/);
+    assert.match(await tab.locator('.settings-json > .setting-remark').innerText(), /^The settings have changed since this was written\./);
+    await tab.getByRole('button', { name: 'Read them again' }).click();
+    assert.deepEqual(JSON.parse(await text.inputValue()), { 'editor.fontSize': 20, 'editor.tabSize': 4, 'engine.pyodideUrl': runtime });
+    assert.equal(await tab.locator('.settings-json > .setting-remark').isVisible(), false);
+    await tab.evaluate(() => globalThis.lemma.settings.reset('editor.tabSize'));
+    assert.deepEqual(JSON.parse(await text.inputValue()), { 'editor.fontSize': 20, 'engine.pyodideUrl': runtime }, 'text that nobody has written in follows the settings');
+    await tab.getByRole('button', { name: 'As JSON' }).click();
+    assert.equal(await tab.locator('.settings-main').isVisible(), true);
+    assert.equal(await tab.locator('.setting[data-key="editor.fontSize"] .setting-number').inputValue(), '20');
+
+    // Out as a file, and in again.
+    const [download] = await Promise.all([tab.waitForEvent('download'), tab.getByRole('button', { name: 'Export' }).click()]);
+    assert.match(download.suggestedFilename(), /^lemma-settings-\d{4}-\d\d-\d\d\.json$/);
+    const file = JSON.parse(await readFile(await download.path(), 'utf8'));
+    assert.equal(file.kind, 'lemma-settings');
+    assert.deepEqual(file.settings, { 'editor.fontSize': 20, 'engine.pyodideUrl': runtime });
+
+    const give = async (name, content) => {
+      const [chooser] = await Promise.all([tab.waitForEvent('filechooser'), tab.getByRole('button', { name: 'Import' }).click()]);
+      await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(content) });
+    };
+    // A file sets what it names and nothing else: one that holds a theme changes the theme.
+    await give('mine.json', JSON.stringify({ ...file, settings: { 'appearance.theme': 'midnight', 'editor.wordWrap': false, 'editor.tabSize': 'wide', 'old.setting': true } }));
+    await until(() => setting('appearance.theme'), (theme) => theme === 'midnight', 'the settings of the file');
+    assert.deepEqual([await setting('editor.fontSize'), await setting('engine.pyodideUrl'), await setting('editor.wordWrap')], [20, runtime, false], 'what the file does not name is as it was');
+    // What it did is said in the dialog: nothing behind a dialog can be read for certain, or reached.
+    assert.equal(await said(), '2 settings taken from mine.json. Not understood, and left out: editor.tabSize (It has to be a number); old.setting (There is no setting of this name).');
+    assert.equal(await tab.locator('.settings-notice [role="status"]').innerText(), await said(), 'it is read aloud, in its turn');
+    assert.equal(await tab.locator('.toast').count(), 0);
+    assert.equal(await tab.locator('.settings-notice').evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return document.elementFromPoint(box.x + 30, box.y + box.height / 2)?.closest('.settings-notice') === element;
+    }), true, 'and nothing lies over it');
+    await undo.click();
+    assert.deepEqual([await setting('appearance.theme'), await setting('editor.wordWrap'), await setting('editor.fontSize')], ['chalkboard', true, 20]);
+
+    // A theme that also says where to download the runtime from, and to fetch pictures from the web
+    // again (which was switched off here): that is asked first, nothing is taken while the question
+    // waits, and "no" takes the rest.
+    await tab.evaluate(() => globalThis.lemma.settings.set('preview.remoteImages', false));
+    await give('theme.json', JSON.stringify({ kind: 'lemma-settings', settings: { 'appearance.theme': 'paper', 'engine.pyodideUrl': elsewhere, 'preview.remoteImages': true } }));
+    await question.waitFor({ timeout: STEP_TIMEOUT });
+    assert.match(await question.locator('.dialog-text').innerText(), /^\u201ctheme\.json\u201d would change settings that decide what Lemma downloads/);
+    assert.deepEqual((await question.locator('.dialog-list dt').allInnerTexts()).sort(), ['Load web images', 'Python runtime URL']);
+    assert.equal(await setting('appearance.theme'), 'chalkboard');
+    await picture2(tab, 'settings-question');
+    await question.getByRole('button', { name: 'Leave them as they are' }).click();
+    await until(() => setting('appearance.theme'), (theme) => theme === 'paper', 'the rest of the file');
+    assert.deepEqual([await setting('engine.pyodideUrl'), await setting('preview.remoteImages')], [runtime, false]);
+    assert.match(await said(), /^1 setting taken from theme\.json\. Left as they were: \u201c[^\u201d]+\u201d, \u201c[^\u201d]+\u201d\.$/);
+    assert.equal(await tab.locator('.settings-notice').getAttribute('data-tone'), 'warn');
+    await picture2(tab, 'settings-notice');
+    // With a yes they are taken too, and that can be taken back like the rest.
+    await give('theme.json', JSON.stringify({ kind: 'lemma-settings', settings: { 'preview.remoteImages': true } }));
+    await question.getByRole('button', { name: 'Change it' }).click();
+    await until(() => setting('preview.remoteImages'), (on) => on === true, 'the setting to be taken with a yes');
+    await undo.click();
+    assert.equal(await setting('preview.remoteImages'), false);
+
+    await give('notes.json', JSON.stringify({ notes: [{ text: 'not settings' }] }));
+    await until(said, (message) => /holds no Lemma settings/.test(message), 'the file to be refused, and that to be said');
+    assert.equal(await tab.locator('.settings-notice [role="alert"]').innerText(), await said());
+    assert.equal(await tab.locator('.settings-notice [role="status"]').innerText(), '');
+    assert.equal(await setting('appearance.theme'), 'paper');
+
+    // A file of settings that is dropped on the window is not a note. While a question waits nothing
+    // can be dropped behind it; afterwards the file is left out, and it is said where it belongs.
+    const drop = (name, content) => tab.evaluate(([fileName, fileText]) => {
+      const data = new DataTransfer();
+      data.items.add(new File([fileText], fileName, { type: 'application/json' }));
+      const send = (type) => document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+      send('dragenter');
+      const offered = !document.querySelector('.drop-target').hidden;
+      send('dragover');
+      send('drop');
+      return offered;
+    }, [name, content]);
+    assert.equal(await drop('lemma-settings.json', JSON.stringify(file)), false, 'no place to drop is offered behind a dialog');
+    await closeSettings();
+    assert.equal(await drop('lemma-settings.json', JSON.stringify(file)), true);
+    await until(() => tab.locator('.toast').allInnerTexts(), (messages) => messages.some((message) => /lemma-settings\.json \(a file of settings: import it in the settings\)/.test(message)), 'the file to be left out, and why');
+    assert.equal(await tab.locator('.note-row').count(), 1, 'no note was made of it, either time');
+    await visitor.close();
+  });
+
+  await step('a setting changed in one tab is changed in the other, and each window keeps its own layout', async () => {
+    const { visitor, tab, app, setting } = await visit();
+    const other = listen(await visitor.newPage());
+    await other.goto(origin + BASE);
+    await other.locator('.note-row').first().waitFor({ timeout: STEP_TIMEOUT });
+    const there = (key) => other.evaluate((name) => globalThis.lemma.settings.get(name), key);
+    const themeThere = () => other.evaluate(() => document.documentElement.dataset.theme);
+
+    await tab.locator('#theme-menu').click();
+    await tab.locator('.menu-item', { hasText: 'Blueprint' }).click();
+    await until(themeThere, (theme) => theme === 'blueprint', 'the other tab to take the theme');
+
+    // The sidebar is closed there: it stays open here. And what that tab stores does not undo the theme.
+    await other.locator('#sidebar-toggle').click();
+    assert.equal(await there('layout.sidebar'), false);
+    await other.evaluate(() => globalThis.lemma.settings.set('editor.fontSize', 17));
+    await until(() => setting('editor.fontSize'), (size) => size === 17, 'this tab to take the size');
+    assert.equal(await setting('layout.sidebar'), true);
+    assert.equal(await tab.locator('#sidebar').isVisible(), true);
+    assert.equal(JSON.parse(await tab.evaluate(() => localStorage.getItem('lemma.settings')))['appearance.theme'], 'blueprint');
+
+    // The dialog, open here, follows what is changed there.
+    await tab.locator('#open-settings').click();
+    await other.evaluate(() => globalThis.lemma.settings.set('editor.fontSize', 21));
+    await until(() => tab.locator('.setting[data-key="editor.fontSize"] .setting-number').inputValue(), (value) => value === '21', 'the open dialog to show the new size');
+    assert.equal(await app((lemma) => lemma.settings.get('layout.sidebar')), true);
+
+    // A tab that comes back, from the background or from where the browser keeps a page it may show
+    // again, has heard nothing meanwhile: it takes what is stored before it stores anything itself.
+    const storeBehind = (size) => tab.evaluate((to) => {
+      const stored = JSON.parse(localStorage.getItem('lemma.settings'));
+      localStorage.setItem('lemma.settings', JSON.stringify({ ...stored, 'editor.fontSize': to }));       // no event says so to the tab that writes
+    }, size);
+    await storeBehind(23);
+    await tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.equal(await setting('editor.fontSize'), 23);
+    await storeBehind(24);
+    await tab.evaluate(() => globalThis.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    assert.equal(await setting('editor.fontSize'), 24);
+    assert.equal(await setting('layout.sidebar'), true, 'and its own layout stays its own');
+    await visitor.close();
+  });
+
+  await step('on a narrow screen the settings fill it, and nothing spills sideways', async () => {
+    const { visitor, tab, openSettings } = await visit({ width: 390, height: 800 });
+    await openSettings();
+    const box = await tab.locator('dialog.settings').boundingBox();
+    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 800]);
+    const nav = await tab.locator('.settings-nav').boundingBox();
+    assert.ok(nav.height < 60, 'the categories lie in a row');
+    for (const selector of ['.settings-main', '.settings-head', '.settings-foot']) {
+      const [scroll, client] = await tab.locator(selector).evaluate((element) => [element.scrollWidth, element.clientWidth]);
+      assert.ok(scroll <= client, `${selector} is ${scroll} wide in ${client}`);
+    }
+    // A control is under its explanation, not squeezed beside it.
+    const text = await tab.locator('.setting[data-key="appearance.themeLight"] .setting-text').boundingBox();
+    const control = await tab.locator('.setting[data-key="appearance.themeLight"] .setting-control').boundingBox();
+    assert.ok(control.y >= text.y + text.height - 1);
+    await picture2(tab, 'settings-narrow');
+    // The category at the end of the row comes into sight when the list gets there.
+    await tab.locator('.settings-main').evaluate((main) => { main.scrollTop = main.scrollHeight; });
+    await until(() => tab.locator('.settings-cat[aria-current="true"] > span:first-child').innerText(), (name) => name === 'Engine', 'the last category to be marked');
+    const engine = await tab.locator('.settings-cat[aria-current="true"]').boundingBox();
+    assert.ok(engine.x >= 0 && engine.x + engine.width <= 390, 'and it is in sight');
+    await visitor.close();
   });
 
   await step('nothing was fetched from another server and nothing was logged as an error', async () => {

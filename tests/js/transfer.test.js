@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { exportText } from '../../src/app/settings-view.js';
 import { createTransfer, importReport } from '../../src/app/transfer.js';
 import { Library } from '../../src/notes/library.js';
 import { MemoryStore } from '../../src/notes/store.js';
@@ -73,6 +74,22 @@ test('a file that is imported is opened', async (t) => {
   assert.deepEqual(state.opened, [one.id]);
   assert.equal(state.shown[1].text, 'That note is here already.');
   assert.equal(state.shown[1].action, null);
+});
+
+test('a file of settings is not made into a note', async (t) => {
+  const { library, transfer, state } = await desk();
+  t.after(() => library.close());
+  const exported = exportText({ 'appearance.theme': 'monokai' }, { version: '0.1.0' });
+  await transfer.importFiles([file('lemma-settings-2026-12-29.json', exported, 'application/json')]);
+  assert.equal(library.list().length, 1, 'the note that was there');
+  assert.deepEqual(state.opened, []);
+  assert.equal(state.shown[0].text, 'Left out: lemma-settings-2026-12-29.json (a file of settings: import it in the settings).');
+  assert.equal(state.shown[0].tone, 'error');
+
+  // Among notes it is left out, and the notes come in. JSON that is not Lemma's settings is text like any other.
+  await transfer.importFiles([file('settings.json', exported), file('one.tex', '\\section{One}\n'), file('data.json', '{"kind":"other"}')]);
+  assert.deepEqual(library.list().map((note) => note.text).sort(), ['\\section{One}\n', 'the note that is open', '{"kind":"other"}'].sort());
+  assert.equal(state.shown[1].text, '2 notes imported. Left out: settings.json (a file of settings: import it in the settings).');
 });
 
 test('an archive that takes its time is opened if the person has waited for it', async (t) => {

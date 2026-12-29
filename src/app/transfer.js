@@ -8,6 +8,7 @@
 import { NOTE_SUFFIX, dateStamp, download, fileStem, pickFiles, readFiles } from '../notes/files.js';
 import { nameOf } from '../notes/library.js';
 import { documentOptions, wellFormed } from './compiler.js';
+import { isSettingsFile } from './settings-view.js';
 
 const NAMED_AT_ONCE = 24;            // notes named per request to the engine...
 const NAMED_CHARS = 300_000;         // ...and no more text than this (but always one note)
@@ -79,7 +80,13 @@ export function createTransfer({ library, engine, settings, toasts, open, curren
     // Reading can take a while (an archive is unpacked by the engine), and the person may go on writing.
     const openThen = current();
     const noteThen = library.get(openThen);
-    const { notes, skipped } = await readFiles(chosen, unpack);
+    const read = await readFiles(chosen, unpack);
+    // A file of settings is text too, but it is not a note: it is taken in where the settings are.
+    const notes = read.notes.filter((note) => !isSettingsFile(note.text));
+    const skipped = [
+      ...read.skipped,
+      ...read.notes.filter((note) => isSettingsFile(note.text)).map((note) => ({ file: note.file, reason: 'a file of settings: import it in the settings' })),
+    ];
     const { added, unchanged } = library.add(notes);
     const first = added.find((note) => !note.trashed);
     // What came in is shown, unless that would take the person away from what they have done since.

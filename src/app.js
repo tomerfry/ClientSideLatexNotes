@@ -6,9 +6,11 @@
  */
 
 import { Transaction, nextDiagnostic } from '../vendor/codemirror/codemirror.js';
+import { mountAppearance } from './app/appearance.js';
 import { createCommands } from './app/commands.js';
 import { LiveCompiler } from './app/compiler.js';
 import { dropDraft, loadDraft } from './app/draft.js';
+import { AUTO, THEMES } from './app/themes.js';
 import { createTransfer } from './app/transfer.js';
 import { h } from './core/dom.js';
 import { SCHEMA } from './core/settings-schema.js';
@@ -24,6 +26,7 @@ import { icon } from './ui/icons.js';
 import { openMenu } from './ui/menu.js';
 import { createNotesPanel } from './ui/notes-panel.js';
 import { createOutlinePanel } from './ui/outline-panel.js';
+import { openSettings } from './ui/settings-dialog.js';
 import { mountShell } from './ui/shell.js';
 import { mountSidebar } from './ui/sidebar.js';
 import { attachSplitter } from './ui/splitter.js';
@@ -109,9 +112,20 @@ export async function startApp(root) {
   const storage = webStorage('localStorage');
   const session = webStorage('sessionStorage');
   const settings = new Settings({ schema: SCHEMA, storage });
+  // A setting changed in another tab is changed in this one. From the first moment: a change that
+  // came while this tab was starting, and was missed, would be undone by the first thing this tab stores.
+  addEventListener('storage', (event) => {
+    if (event.storageArea === storage && (event.key === null || event.key === settings.storageKey)) settings.reload();
+  });
+  const appearance = mountAppearance({ settings });
   const shell = mountShell(root);
   const toasts = createToasts(document.body);
   const commands = createCommands();
+  settings.onKept((kept) => {
+    // The settings dialog says it itself, where it can be read: a toast is drawn behind a dialog.
+    if (kept || document.querySelector('dialog.settings[open]')) return;
+    toasts.show('The settings could not be stored: the browser\u2019s storage is full, or closed to this page. What is set holds until the page is closed.', { tone: 'error', duration: 14_000 });
+  });
 
   const [build, library] = await Promise.all([loadBuildInfo(), openLibrary(settings, storage)]);
   await firstNotes(library, storage);
@@ -223,6 +237,7 @@ export async function startApp(root) {
     parent: shell.editorPane,
     text: first.text,
     settings,
+    dark: appearance.theme.dark,
     // Suggestions come from the engine; their formulas are typeset as the preview's are.
     completion: createCompletion({ engine, settings, renderMath: (tex, display) => preview.renderMath(tex, display) }),
     keys: [
@@ -238,6 +253,8 @@ export async function startApp(root) {
       if (!cursorFrame) cursorFrame = requestAnimationFrame(syncCursor);
     },
   });
+
+  appearance.onTheme((theme) => editor.setDark(theme.dark));
 
   const titleOf = (result) => {
     const note = library.get(current);
@@ -466,6 +483,8 @@ export async function startApp(root) {
   });
   commands.register({ id: 'outline.show', title: 'Show the outline', key: 'Mod-Shift-o', run: () => sidebar.show('outline', { focus: true }) });
   commands.register({ id: 'sidebar.toggle', title: 'Show or hide the sidebar', key: 'Mod-\\', run: () => sidebar.setOpen(!sidebar.isOpen(), { focus: true }) });
+  const showSettings = (focus = null) => openSettings({ settings, version: build.version, focus });
+  commands.register({ id: 'settings.open', title: 'Settings', key: 'Mod-,', run: () => showSettings() });
 
   const entry = (id, name, extra = {}) => ({ label: commands.get(id).title, icon: name, hint: commands.hint(id), run: () => commands.run(id), ...extra });
   const noteMenu = h('button', { class: 'btn icon ghost', id: 'note-menu', type: 'button', title: 'This note', 'aria-label': 'This note' }, icon('more'));
@@ -480,7 +499,25 @@ export async function startApp(root) {
     null,
     entry('note.trash', 'trash', { danger: true }),
   ], { align: 'end' }));
-  shell.topbarActions.append(layoutSwitch(settings), noteMenu);
+  const themeMenu = h('button', { class: 'btn icon ghost', id: 'theme-menu', type: 'button', title: 'Theme', 'aria-label': 'Theme' }, icon('theme'));
+  themeMenu.addEventListener('click', () => {
+    const chosen = settings.get('appearance.theme');
+    const choose = (id) => () => settings.set('appearance.theme', id);
+    openMenu(themeMenu, [
+      ...THEMES.map((theme) => ({ label: theme.name, checked: chosen === theme.id, run: choose(theme.id) })),
+      null,
+      { label: 'Match the system', checked: chosen === AUTO, run: choose(AUTO) },
+      null,
+      { label: 'Colours, fonts, paper\u2026', icon: 'settings', run: () => showSettings('appearance.theme') },
+    ], { align: 'end' });
+  });
+  const settingsButton = h(
+    'button',
+    { class: 'btn icon ghost', id: 'open-settings', type: 'button', title: `Settings (${commands.hint('settings.open')})`, 'aria-label': 'Settings' },
+    icon('settings'),
+  );
+  settingsButton.addEventListener('click', () => showSettings());
+  shell.topbarActions.append(layoutSwitch(settings), themeMenu, settingsButton, noteMenu);
 
   // Before the editor sees the key: a command's key means the same wherever the focus is, and
   // the editor reads a key by the character it makes, which Caps Lock changes.
@@ -499,8 +536,10 @@ export async function startApp(root) {
     dragDepth = 0;
     dropTarget.hidden = true;
   };
+  // A question that waits for its answer is not the place to drop notes: the page behind it cannot be reached.
+  const asking = () => document.querySelector('dialog[open]') !== null;
   addEventListener('dragenter', (event) => {
-    if (!carriesFiles(event)) return;
+    if (!carriesFiles(event) || asking()) return;
     dragDepth += 1;
     dropTarget.hidden = false;
   });
@@ -512,14 +551,14 @@ export async function startApp(root) {
   addEventListener('dragover', (event) => {
     if (!carriesFiles(event)) return;
     event.preventDefault();                     // or the browser opens the file instead
-    event.dataTransfer.dropEffect = 'copy';
+    event.dataTransfer.dropEffect = asking() ? 'none' : 'copy';
   }, true);
   addEventListener('drop', (event) => {
     if (!carriesFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();                    // not text for the editor to insert: files to import
     endDrag();
-    transfer.importFiles([...event.dataTransfer.files]);
+    if (!asking()) transfer.importFiles([...event.dataTransfer.files]);
   }, true);
 
   /* ── the engine's state ─────────────────────────────────── */
@@ -566,11 +605,19 @@ export async function startApp(root) {
   /* ── the page's own comings and goings ──────────────────── */
   addEventListener('pagehide', () => library.park());
   addEventListener('pageshow', (event) => {
-    if (event.persisted) library.refresh();
+    if (!event.persisted) return;
+    // Back from where the browser keeps pages it may show again: other tabs have gone on meanwhile.
+    settings.reload();
+    library.refresh();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') library.flush();
-    else library.refresh();                      // other tabs may have written while this one was away
+    if (document.visibilityState === 'hidden') {
+      library.flush();
+      return;
+    }
+    // Other tabs may have written while this one was away: their notes, and their settings.
+    settings.reload();
+    library.refresh();
   });
   addEventListener('hashchange', () => {
     const id = ROUTE.exec(location.hash)?.[1];
@@ -583,7 +630,7 @@ export async function startApp(root) {
   startEngine();
   openNote(current, { history: 'replace' });
 
-  const app = { settings, engine, editor, preview, compiler, shell, library, commands, sidebar, toasts, openNote };
+  const app = { settings, appearance, engine, editor, preview, compiler, shell, library, commands, sidebar, toasts, openNote };
   globalThis.lemma = app;   // for the console, and for the browser tests
   return app;
 }
