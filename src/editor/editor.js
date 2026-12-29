@@ -19,6 +19,7 @@ import {
   rectangularSelection, scrollPastEnd, search, searchKeymap, setDiagnostics,
 } from '../../vendor/codemirror/codemirror.js';
 import { h } from '../core/dom.js';
+import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
 import { latexPairs } from './pairs.js';
 import { editorTheme } from './theme.js';
@@ -45,6 +46,15 @@ const COMBINED = [
     build: (get) => (get('editor.closeBrackets')
       ? [latexPairs({ leftRight: get('editor.pairLeftRight') }), closeBrackets(), keymap.of(closeBracketsKeymap)]
       : []),
+  },
+  {
+    keys: ['editor.autoCloseEnvironments', 'editor.continueLists', 'editor.renameEnvironments', 'editor.indentEnvironments'],
+    build: (get) => environmentReflexes({
+      close: get('editor.autoCloseEnvironments'),
+      lists: get('editor.continueLists'),
+      rename: get('editor.renameEnvironments'),
+      indent: get('editor.indentEnvironments'),
+    }),
   },
 ];
 

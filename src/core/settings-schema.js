@@ -82,6 +82,18 @@ export const SCHEMA = [
     key: 'editor.pairLeftRight', type: 'boolean', default: true,
     label: 'Pair \\left with \\right', description: 'Typing a delimiter after \\left also inserts its \\right: \\left( becomes \\left( \\right).', category: 'Editor', section: 'Typing',
   },
+  {
+    key: 'editor.autoCloseEnvironments', type: 'boolean', default: true,
+    label: 'Close environments', description: 'Enter after \\begin{name} also inserts the \\end{name} that is missing.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.renameEnvironments', type: 'boolean', default: true,
+    label: 'Rename both ends', description: 'Changing the name in \\begin{...} changes it in its \\end{...} as well, and the other way round.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.continueLists', type: 'boolean', default: true,
+    label: 'Continue lists', description: 'Enter at the end of an \\item starts the next one. Enter again, on the item it started, ends the list.', category: 'Editor', section: 'Environments',
+  },
 
   /* ── Preview ────────────────────────────────────────────── */
   {
