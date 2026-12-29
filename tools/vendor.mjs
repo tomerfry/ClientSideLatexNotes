@@ -4,13 +4,15 @@
  * The app has no build step, so third-party code is committed under vendor/
  * as ready-to-serve ES modules. This script is how those files are made:
  *
- *   node tools/vendor.mjs [--workdir <dir>]
+ *   node tools/vendor.mjs [--workdir <dir>] [--no-install]
  *
  * It installs the versions pinned in tools/vendor/package.json (and its
- * lockfile) into a scratch directory, then
+ * lockfile) into a scratch directory (with --no-install it takes what is
+ * installed in --workdir already, and fetches nothing), then
  *
  *   - bundles CodeMirror 6 into vendor/codemirror/ (one module for the editor
- *     core, Vim and Emacs key bindings as separate modules that share it);
+ *     core, Vim and Emacs key bindings as separate modules that share it),
+ *     with the corrections listed in CORRECTIONS below;
  *   - minifies KaTeX's ES module into vendor/katex/katex.js and copies its
  *     stylesheet and WOFF2 fonts;
  *   - writes vendor/README.md (what is in there, which versions) and
@@ -34,18 +36,65 @@ const OUT = join(ROOT, 'vendor');
 const argv = process.argv.slice(2);
 const workArg = argv.indexOf('--workdir');
 const WORK = workArg >= 0 ? resolve(argv[workArg + 1]) : mkdtempSync(join(tmpdir(), 'lemma-vendor-'));
+const INSTALL = !argv.includes('--no-install');
 mkdirSync(WORK, { recursive: true });
 
+/* Where a package as it is published would not work once bundled, the bundle is
+ * made from a corrected copy of the one file. Each correction names the package
+ * and the version it was written for, and has to apply exactly `times` times:
+ * a new version of the package stops the build here, to be looked at again. */
+const CORRECTIONS = [
+  {
+    package: '@replit/codemirror-emacs',
+    version: '6.1.0',
+    file: 'dist/index.js',
+    why: 'the two calls that fill its table of keys and of commands are marked as free of side effects, so a bundler drops them and no Emacs key does anything',
+    find: /\/\*@__PURE__\*\/(EmacsHandler\.(?:bindKey|addCommands)\()/g,
+    replace: '$1',
+    times: 2,
+  },
+];
 
 /* 1. install the pinned packages */
-for (const name of readdirSync(SPEC)) copyFileSync(join(SPEC, name), join(WORK, name));
-const hasLock = existsSync(join(WORK, 'package-lock.json'));
-execSync(`npm ${hasLock ? 'ci' : 'install'} --ignore-scripts --no-audit --no-fund`, { cwd: WORK, stdio: 'inherit' });
-if (!hasLock) copyFileSync(join(WORK, 'package-lock.json'), join(SPEC, 'package-lock.json'));
-
 const modules = join(WORK, 'node_modules');
-const esbuild = await import(pathToFileURL(join(modules, 'esbuild', 'lib', 'main.js')).href);
 const pkg = (name) => JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8'));
+for (const name of readdirSync(SPEC)) copyFileSync(join(SPEC, name), join(WORK, name));
+if (INSTALL) {
+  const hasLock = existsSync(join(WORK, 'package-lock.json'));
+  execSync(`npm ${hasLock ? 'ci' : 'install'} --ignore-scripts --no-audit --no-fund`, { cwd: WORK, stdio: 'inherit' });
+  if (!hasLock) copyFileSync(join(WORK, 'package-lock.json'), join(SPEC, 'package-lock.json'));
+} else {
+  // What is installed has to be what is pinned: nothing is fetched to make it so.
+  const pinned = JSON.parse(readFileSync(join(SPEC, 'package.json'), 'utf8')).dependencies;
+  for (const [name, version] of Object.entries(pinned)) {
+    if (!existsSync(join(modules, name, 'package.json'))) throw new Error(`--no-install: ${name} is not installed in ${WORK}`);
+    if (pkg(name).version !== version) throw new Error(`--no-install: ${name} ${pkg(name).version} is installed in ${WORK}, and ${version} is pinned`);
+  }
+}
+
+const esbuild = await import(pathToFileURL(join(modules, 'esbuild', 'lib', 'main.js')).href);
+
+/* The corrections, as esbuild meets the files they are for. */
+const applied = new Map(CORRECTIONS.map((fix) => [fix, 0]));
+const corrections = {
+  name: 'corrections',
+  setup(build) {
+    for (const fix of CORRECTIONS) {
+      if (pkg(fix.package).version !== fix.version) {
+        throw new Error(`${fix.package} is ${pkg(fix.package).version}: the correction written for ${fix.version} has to be looked at again (${fix.why})`);
+      }
+      const path = join(modules, fix.package, fix.file);
+      const filter = new RegExp(`${path.replace(/[\\/]/g, '[\\\\/]').replace(/[.+*?^$(){}|]/g, '\\$&')}$`);
+      build.onLoad({ filter }, () => {
+        const source = readFileSync(path, 'utf8');
+        const found = (source.match(fix.find) ?? []).length;
+        if (found !== fix.times) throw new Error(`${fix.package}/${fix.file}: the correction applies ${found} times, not ${fix.times}`);
+        applied.set(fix, applied.get(fix) + 1);
+        return { contents: source.replace(fix.find, fix.replace), loader: 'js' };
+      });
+    }
+  },
+};
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, 'codemirror'), { recursive: true });
@@ -65,7 +114,11 @@ const cm = await esbuild.build({
   chunkNames: 'shared-[hash]',
   metafile: true,
   logLevel: 'warning',
+  plugins: [corrections],
 });
+for (const [fix, times] of applied) {
+  if (times !== 1) throw new Error(`${fix.package}/${fix.file} was read ${times} times by the bundler: its correction was not applied`);
+}
 
 /* 3. KaTeX: the ES module minified, the stylesheet reduced to WOFF2, the fonts */
 const katex = await esbuild.build({
@@ -126,6 +179,8 @@ for (const name of names) {
   licences += `\n## ${name} ${info.version}\n\n\`\`\`\n${readFileSync(join(modules, name, file), 'utf8').trim()}\n\`\`\`\n`;
 }
 readme += '\nLicence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).\n';
+readme += '\n## Corrections\n\nA bundle is made from the package as it is published, but for these (see `CORRECTIONS` in `tools/vendor.mjs`):\n\n';
+for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. The marks are taken off, and nothing else is changed.\n`;
 writeFileSync(join(OUT, 'README.md'), readme);
 writeFileSync(join(OUT, 'THIRD-PARTY-LICENSES.md'), licences);
 

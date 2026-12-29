@@ -635,6 +635,19 @@ keymaps loaded on demand) and KaTeX with its fonts. The versions are pinned in
 them, including `vendor/THIRD-PARTY-LICENSES.md`. Nothing is fetched from a
 CDN at run time except the Python runtime.
 
+A bundle is made from each package as it is published, with one kind of
+exception: where a published file would not work once it is bundled, the
+bundle is made from a corrected copy of that file. The corrections are listed
+in `tools/vendor.mjs` (`CORRECTIONS`) and repeated in `vendor/README.md`; each
+is written for one version of one package, and the build stops if that version
+or the text it corrects has changed. There is one: the Emacs keymap marks the
+two calls that fill its table of keys as free of side effects, so a bundler
+drops them and the keymap is left without a single key.
+
+`npm run vendor -- --workdir <dir> --no-install` builds from the packages that
+are installed in `<dir>` already, after checking that they are the pinned
+versions, and fetches nothing.
+
 ## Tests
 
 | Command | What it runs |
