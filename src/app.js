@@ -135,7 +135,10 @@ export async function startApp(root) {
     if (shown) preview.setCursor(editor.mapBack(shown.snapshot.id, head));
   };
 
-  const saveSoon = debounce(() => saveDraft(editor.text, storage), 600);
+  // Without storage, or with it full, the note lasts as long as the tab: say so.
+  const NOT_KEPT = 'The browser will not store the note (its storage is full or switched off): it is lost when this tab closes.';
+  if (!storage) shell.setSaveProblem(NOT_KEPT);
+  const saveSoon = debounce(() => shell.setSaveProblem(saveDraft(editor.text, storage) ? null : NOT_KEPT), 600);
   const compileNow = () => {
     saveSoon.flush();
     compiler.run();

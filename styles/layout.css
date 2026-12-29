@@ -102,6 +102,8 @@
 .status-count[data-severity="warning"] { color: var(--warn); }
 .status-count[data-severity="info"] { color: var(--info); }
 .status-count[data-severity="ok"] { color: var(--text-faint); }
+.status-unsaved { color: var(--warn); cursor: help; }
+.status-unsaved .icon-svg { width: 13px; height: 13px; stroke-width: 2.2; }
 .status-version { color: var(--text-faint); }
 #status-position, #status-timing { font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { #status-counts, #status-timing, .status-version { display: none; } }

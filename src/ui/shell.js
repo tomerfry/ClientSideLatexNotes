@@ -29,6 +29,7 @@ export function mountShell(root) {
   const engineDot = h('span', { class: 'status-dot', dataset: { state: 'idle' } });
   const engineText = h('span', 'engine not started');
   const problems = h('button', { class: 'status-item status-button', id: 'status-problems', type: 'button', hidden: true });
+  const unsaved = h('span', { class: 'status-item status-unsaved', id: 'status-unsaved', role: 'status', hidden: true }, icon('warning'), 'Not saved');
   const timing = h('span', { class: 'status-item', id: 'status-timing', title: 'Time the engine took to compile the note' });
   const position = h('span', { class: 'status-item', id: 'status-position' });
   const counts = h('span', { class: 'status-item', id: 'status-counts' });
@@ -38,6 +39,7 @@ export function mountShell(root) {
     { class: 'statusbar' },
     h('span', { class: 'status-item', id: 'status-engine', role: 'status' }, engineDot, engineText),
     problems,
+    unsaved,
     h('span', { class: 'status-spacer' }),
     timing, position, counts, versionText,
   );
@@ -73,6 +75,12 @@ export function mountShell(root) {
       problems.replaceChildren(...parts);
       problems.title = `${words.filter(Boolean).join(', ')} \u2014 click to go to the next one`;
       problems.disabled = false;
+    },
+
+    /** Say that the note is not being stored, and why; null when it is. */
+    setSaveProblem(reason) {
+      unsaved.hidden = reason === null;
+      unsaved.title = reason ?? '';
     },
 
     setCompileTime(ms) {
