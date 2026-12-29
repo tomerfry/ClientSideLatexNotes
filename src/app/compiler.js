@@ -5,6 +5,10 @@
  * the newest (see EngineClient). Each result is delivered with the snapshot
  * of the text it was compiled from, so positions in it can be translated to
  * the text as it is by then.
+ *
+ * It compiles a note as the settings say. A lesson has an editor of its own
+ * and is compiled another way (always with the same options, and with what the
+ * lesson asks looked for): `key`, `live`, `options` and `request` say how.
  */
 
 import { debounce } from '../core/util.js';
@@ -39,18 +43,37 @@ export class LiveCompiler {
   #settings;
   #onResult;
   #onError;
+  #key;
+  #live;
+  #options;
+  #request;
   #schedule;
   #lastMs = 0;
   #shown = null;     // snapshot of the result on screen
   #stale = true;     // the text changed since the last compilation was requested
   #epoch = 0;        // goes up when the text is replaced: results from before are for another note
 
-  constructor({ engine, editor, settings, onResult, onError = () => {} }) {
+  /**
+   * `key` names the queue in the engine: of two compilations with one key that wait, the older
+   * is dropped. `live()` says whether typing compiles. `options()` is the engine's options as
+   * JSON, and `request(text, options)` the call to make: `[name of the function, its arguments]`.
+   */
+  constructor({
+    engine, editor, settings, onResult, onError = () => {},
+    key = 'compile',
+    live = () => settings.get('preview.live'),
+    options = () => JSON.stringify(documentOptions(settings)),
+    request = (text, given) => ['compile_note', [text, given]],
+  }) {
     this.#engine = engine;
     this.#editor = editor;
     this.#settings = settings;
     this.#onResult = onResult;
     this.#onError = onError;
+    this.#key = key;
+    this.#live = live;
+    this.#options = options;
+    this.#request = request;
     this.#schedule = debounce(() => this.run(), () => compileDelay(settings.get('preview.delay'), this.#lastMs));
   }
 
@@ -67,7 +90,7 @@ export class LiveCompiler {
   /** The text changed. */
   changed() {
     this.#stale = true;
-    if (this.#settings.get('preview.live')) this.#schedule();
+    if (this.#live()) this.#schedule();
   }
 
   /** The text was replaced altogether (another note): old snapshots mean nothing now. */
@@ -86,11 +109,8 @@ export class LiveCompiler {
     this.#stale = false;
     let raw;
     try {
-      raw = await this.#engine.call(
-        'compile_note',
-        [wellFormed(snapshot.text), JSON.stringify(documentOptions(this.#settings))],
-        { key: 'compile' },
-      );
+      const [name, args] = this.#request(wellFormed(snapshot.text), this.#options());
+      raw = await this.#engine.call(name, args, { key: this.#key });
     } catch (error) {
       this.#editor.release(snapshot.id);
       if (epoch !== this.#epoch) return;

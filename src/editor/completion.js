@@ -545,7 +545,7 @@ const SETTINGS = {
  *
  * Returns { extension(), attach(view), knowledge }.
  */
-export function createCompletion({ engine, settings, renderMath = () => null }) {
+export function createCompletion({ engine, settings, renderMath = () => null, preamble = () => settings.get('document.preamble') }) {
   const config = { renderMath };
   const sync = () => {
     for (const [name, key] of Object.entries(SETTINGS)) config[name] = settings.get(key);
@@ -578,7 +578,7 @@ export function createCompletion({ engine, settings, renderMath = () => null }) 
   });
 
   const ask = async (method, state, pos, explicit, key) => {
-    const options = JSON.stringify({ explicit, preamble: settings.get('document.preamble') });
+    const options = JSON.stringify({ explicit, preamble: preamble() });
     let reply;
     try {
       reply = await engine.call(method, [state.doc.toString(), pos, options], { priority: 10, key });

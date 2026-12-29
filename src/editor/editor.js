@@ -258,6 +258,21 @@ export function createEditor({
       });
     },
 
+    /**
+     * Make the text `next` as one step, which Undo takes back: for a change a person asked for
+     * with a button (the answer of a lesson put in, a lesson begun again). The cursor goes to
+     * the end of what was put in.
+     */
+    replaceText(next) {
+      if (view.state.doc.toString() === next) return;
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+        selection: { anchor: next.length },
+        scrollIntoView: true,
+        userEvent: 'input.replace',
+      });
+    },
+
     /** Where the cursor is and how far the text is scrolled, to come back to. */
     get place() {
       return { selection: view.state.selection.toJSON(), scroll: view.scrollDOM.scrollTop };
