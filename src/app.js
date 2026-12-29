@@ -1,46 +1,91 @@
 /* Lemma: the pieces, put together.
  *
- *   editor ──text──▶ compiler ──▶ engine (Python, in a worker)
- *      ▲                              │ blocks + problems
- *      └── problems, cursor ◀── preview ◀┘
+ *   library ──a note──▶ editor ──text──▶ compiler ──▶ engine (Python, in a worker)
+ *      ▲                  │  ▲                            │ blocks + problems
+ *      └────── text ──────┘  └── problems, cursor ◀── preview ◀┘
  */
 
-import { nextDiagnostic } from '../vendor/codemirror/codemirror.js';
+import { Transaction, nextDiagnostic } from '../vendor/codemirror/codemirror.js';
+import { createCommands } from './app/commands.js';
 import { LiveCompiler } from './app/compiler.js';
-import { loadDraft, saveDraft } from './app/draft.js';
+import { dropDraft, loadDraft } from './app/draft.js';
+import { createTransfer } from './app/transfer.js';
 import { h } from './core/dom.js';
 import { SCHEMA } from './core/settings-schema.js';
 import { Settings } from './core/settings.js';
-import { debounce } from './core/util.js';
 import { createCompletion } from './editor/completion.js';
 import { createEditor } from './editor/editor.js';
 import { EngineClient } from './engine/client.js';
+import { Library, nameOf, storageJournal, tabChannel } from './notes/library.js';
+import { MemoryStore, openNoteStore } from './notes/store.js';
 import { Preview } from './preview/preview.js';
+import { confirmDialog } from './ui/dialog.js';
 import { icon } from './ui/icons.js';
+import { openMenu } from './ui/menu.js';
+import { createNotesPanel } from './ui/notes-panel.js';
+import { createOutlinePanel } from './ui/outline-panel.js';
 import { mountShell } from './ui/shell.js';
+import { mountSidebar } from './ui/sidebar.js';
 import { attachSplitter } from './ui/splitter.js';
+import { createToasts } from './ui/toast.js';
 import { describeBuild, loadBuildInfo } from './version.js';
 
 const WELCOME = new URL('../assets/notes/welcome.tex', import.meta.url);
+const WELCOME_ID = 'welcome';
+const DRAFT_ID = 'draft';
 const DEFAULT_TITLE = 'Lemma \u2014 live LaTeX notes';
+const LAST_NOTE = 'lemma.lastNote';
+const ROUTE = /^#\/note\/([A-Za-z0-9_-]{1,64})$/;
 
-function browserStorage() {
+function webStorage(name) {
   try {
-    return globalThis.localStorage ?? null;
+    return globalThis[name] ?? null;
   } catch {
     return null;   // storage is blocked: settings last for this visit only
   }
 }
 
-async function firstText(storage) {
-  const draft = storage && loadDraft(storage);
-  if (draft) return draft.text;
+async function welcomeText() {
   try {
     const response = await fetch(WELCOME);
     return response.ok ? await response.text() : '';
   } catch {
     return '';
   }
+}
+
+/* The notes, from the browser's storage; in memory, and saying so, where that cannot be read. */
+async function openLibrary(settings, storage) {
+  const options = {
+    channel: tabChannel(),
+    saveDelay: () => settings.get('notes.saveDelay'),
+    trashDays: () => settings.get('notes.trashDays'),
+  };
+  const library = new Library({ store: await openNoteStore(), journal: storageJournal(storage), ...options });
+  try {
+    await library.load();
+    return library;
+  } catch (error) {
+    library.close();
+    const reason = `The notes stored in this browser could not be read (${error?.message || error?.name || 'unknown reason'}).`;
+    const fallback = new Library({ store: new MemoryStore({ reason }), ...options });
+    await fallback.load();
+    return fallback;
+  }
+}
+
+/* A first visit begins with the welcome note; a visit after an earlier version, with its draft. */
+async function firstNotes(library, storage) {
+  if (library.size > 0) return;
+  // Each under one id in every tab: two tabs opened at once make one note of it, not two.
+  const draft = storage && loadDraft(storage);
+  if (draft) {
+    library.add([{ id: DRAFT_ID, text: draft.text, updated: draft.savedAt }]);
+    if (await library.flush()) dropDraft(storage);
+    return;
+  }
+  const text = await welcomeText();
+  library.add([{ id: WELCOME_ID, text, file: text ? 'Welcome to Lemma' : '' }]);
 }
 
 function layoutSwitch(settings) {
@@ -61,11 +106,32 @@ function layoutSwitch(settings) {
 }
 
 export async function startApp(root) {
-  const storage = browserStorage();
+  const storage = webStorage('localStorage');
+  const session = webStorage('sessionStorage');
   const settings = new Settings({ schema: SCHEMA, storage });
   const shell = mountShell(root);
-  const [build, text] = await Promise.all([loadBuildInfo(), firstText(storage)]);
+  const toasts = createToasts(document.body);
+  const commands = createCommands();
+
+  const [build, library] = await Promise.all([loadBuildInfo(), openLibrary(settings, storage)]);
+  await firstNotes(library, storage);
   shell.setVersion(describeBuild(build));
+
+  /* ── which note is open ─────────────────────────────────── */
+  const usable = (id) => {
+    const note = id ? library.get(id) : null;
+    return note && !note.trashed ? note : null;
+  };
+  const remembered = () => {
+    try {
+      return session?.getItem(LAST_NOTE) ?? storage?.getItem(LAST_NOTE) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const first = usable(ROUTE.exec(location.hash)?.[1]) ?? usable(remembered()) ?? library.list()[0] ?? library.create();
+  let current = first.id;
+  const places = new Map();      // where the cursor was in each note opened in this visit
 
   /* ── layout ─────────────────────────────────────────────── */
   const applyLayout = () => {
@@ -74,8 +140,7 @@ export async function startApp(root) {
     shell.workspace.style.setProperty('--split', `${settings.get('layout.split')}%`);
   };
   applyLayout();
-  settings.watch('layout.', applyLayout);
-  shell.topbarActions.append(layoutSwitch(settings));
+  settings.watch(['layout.mode', 'layout.previewSide', 'layout.split'], applyLayout);
   attachSplitter({
     handle: shell.splitter,
     container: shell.workspace,
@@ -126,6 +191,15 @@ export async function startApp(root) {
     },
   });
 
+  const outline = createOutlinePanel({
+    onJump: (entry) => {
+      if (!shown) return;
+      editor.reveal(editor.mapPos(shown.snapshot.id, entry.pos));
+      preview.scrollToId(entry.id);
+      sidebar.chosen();
+    },
+  });
+
   let cursorFrame = 0;
   const syncCursor = () => {
     cursorFrame = 0;
@@ -133,22 +207,21 @@ export async function startApp(root) {
     const head = state.selection.main.head;
     const line = state.doc.lineAt(head);
     shell.setCursor(line.number, head - line.from + 1);
-    if (shown) preview.setCursor(editor.mapBack(shown.snapshot.id, head));
+    if (!shown) return;
+    const pos = editor.mapBack(shown.snapshot.id, head);
+    preview.setCursor(pos);
+    outline.setActive(pos);
   };
 
-  // Without storage, or with it full, the note lasts as long as the tab: say so.
-  const NOT_KEPT = 'The browser will not store the note (its storage is full or switched off): it is lost when this tab closes.';
-  if (!storage) shell.setSaveProblem(NOT_KEPT);
-  const saveSoon = debounce(() => shell.setSaveProblem(saveDraft(editor.text, storage) ? null : NOT_KEPT), 600);
   const compileNow = () => {
-    saveSoon.flush();
+    library.flush();
     compiler.run();
     return true;
   };
 
   const editor = createEditor({
     parent: shell.editorPane,
-    text,
+    text: first.text,
     settings,
     // Suggestions come from the engine; their formulas are typeset as the preview's are.
     completion: createCompletion({ engine, settings, renderMath: (tex, display) => preview.renderMath(tex, display) }),
@@ -156,14 +229,20 @@ export async function startApp(root) {
       { key: 'Mod-Enter', run: compileNow, preventDefault: true },
       { key: 'Mod-s', run: compileNow, preventDefault: true },
     ],
-    onChange: () => {
+    onChange: (update) => {
       compiler.changed();
-      if (storage) saveSoon();
+      // What another tab wrote is in the library already: it came from there.
+      if (!update.transactions.some((transaction) => transaction.annotation(Transaction.remote))) library.edit(current, editor.text);
     },
     onCursor: () => {
       if (!cursorFrame) cursorFrame = requestAnimationFrame(syncCursor);
     },
   });
+
+  const titleOf = (result) => {
+    const note = library.get(current);
+    return result?.title || (note ? nameOf(note) : '');
+  };
 
   compiler = new LiveCompiler({
     engine,
@@ -176,7 +255,10 @@ export async function startApp(root) {
       if (shown.math === null) showProblems(result.diagnostics);   // formulas are still being typeset
       shell.setCompileTime(result.stats.ms);
       shell.setCounts(result.stats);
-      document.title = result.title ? `${result.title} \u2014 Lemma` : DEFAULT_TITLE;
+      outline.update(result.outline);
+      outline.setActive(editor.mapBack(snapshot.id, editor.cursor));
+      if (!result.crashed) library.setTitle(current, result.title);   // a note is called what its text says
+      document.title = titleOf(result) ? `${titleOf(result)} \u2014 Lemma` : DEFAULT_TITLE;
       if (result.crashed) console.error('The engine failed on this note:\n', result.trace);
     },
     onError: (error) => {
@@ -189,6 +271,258 @@ export async function startApp(root) {
     if (live && compiler.stale) compiler.run();
   });
 
+  /* ── notes ──────────────────────────────────────────────── */
+  const remember = (id, history) => {
+    try {
+      session?.setItem(LAST_NOTE, id);
+      storage?.setItem(LAST_NOTE, id);
+    } catch {
+      // Not remembered: the next visit opens the note changed last.
+    }
+    const route = `#/note/${id}`;
+    if (location.hash === route || history === 'none') return;
+    globalThis.history[history === 'replace' ? 'replaceState' : 'pushState'](null, '', route);
+  };
+
+  /** Show a note in the editor. `history`: 'push' (a step Back returns from), 'replace', or 'none'. */
+  function openNote(id, { focus = true, history = 'push' } = {}) {
+    const note = usable(id);
+    if (!note) return false;
+    if (note.id !== current) {
+      const left = library.get(current);
+      places.set(current, editor.place);
+      current = note.id;
+      compiler.reset();
+      shown = null;
+      editor.setText(note.text);
+      editor.place = places.get(note.id);
+      preview.setStale();
+      preview.scroller.scrollTop = 0;
+      outline.update([]);
+      compiler.run();
+      syncCursor();
+      // A note that was begun and left without a word in it is not kept.
+      if (left && !left.trashed && left.text.trim() === '') {
+        places.delete(left.id);
+        library.remove(left.id);
+      }
+    }
+    remember(note.id, history);
+    notes.setCurrent(note.id);
+    document.title = `${nameOf(note)} \u2014 Lemma`;
+    sidebar.chosen();
+    if (focus) editor.focus();
+    return true;
+  }
+
+  /* There is always a note open: the one changed last, or a new one. */
+  const openAnother = (options) => openNote((library.list()[0] ?? library.create()).id, options);
+
+  const transfer = createTransfer({ library, engine, settings, toasts, open: openNote, current: () => current });
+
+  const NOT_KEPT = 'It is lost when this tab closes: download what you want to keep.';
+  const showSaveState = () => {
+    if (!library.persistent) shell.setSaveState('unsaved', `${library.reason ?? 'The browser gives no storage.'} ${NOT_KEPT}`);
+    else if (library.failure) shell.setSaveState('unsaved', `The browser could not store the notes (${library.failure.message || library.failure.name}). ${NOT_KEPT}`);
+    else shell.setSaveState(library.pending ? 'saving' : 'saved');
+  };
+
+  library.on('change', (ids, origin) => {
+    showSaveState();
+    if (!ids.includes(current)) return;
+    const note = usable(current);
+    if (!note) openAnother({ focus: false, history: 'replace' });        // thrown away, here or in another tab
+    else if (origin === 'remote' && note.text !== editor.text) editor.syncText(note.text);
+  });
+  library.on('saved', showSaveState);
+  library.on('failed', showSaveState);
+  library.on('conflict', (copy) => {
+    toasts.show('Another tab changed this note at the same time. Its version is kept as a note of its own.', {
+      duration: 20_000,
+      action: { label: 'Show it', run: () => openNote(copy.id) },
+    });
+  });
+  // A note deleted here that another tab had written in is not deleted. Where that was asked
+  // for (it was in the trash), it is said; an empty note that was merely left needs no words.
+  library.on('spared', (note, was) => {
+    if (!was?.trashed) return;
+    toasts.show(`\u201c${nameOf(note)}\u201d was not deleted: another tab has written in it since.`, {
+      duration: 20_000,
+      action: note.trashed ? null : { label: 'Show it', run: () => openNote(note.id) },
+    });
+  });
+
+  function trashNote(id) {
+    const note = library.get(id);
+    if (!note || note.trashed) return;
+    const wasOpen = id === current;
+    library.trash(id);
+    toasts.show(`\u201c${nameOf(note)}\u201d is in the trash.`, {
+      action: {
+        label: 'Undo',
+        run: () => {
+          library.restore(id);
+          if (wasOpen) openNote(id);
+        },
+      },
+    });
+  }
+
+  async function removeNote(id) {
+    const note = library.get(id);
+    if (!note) return;
+    const sure = await confirmDialog({
+      title: `Delete \u201c${nameOf(note)}\u201d for good?`,
+      text: 'It is taken out of the trash and cannot be brought back.',
+      confirm: 'Delete for good',
+      danger: true,
+    });
+    if (sure) library.remove(id);
+  }
+
+  async function emptyTrash() {
+    const thrown = library.trashed().length;
+    if (thrown === 0) return;
+    const sure = await confirmDialog({
+      title: thrown === 1 ? 'Delete the note in the trash for good?' : `Delete the ${thrown} notes in the trash for good?`,
+      text: 'They cannot be brought back.',
+      confirm: 'Empty the trash',
+      danger: true,
+    });
+    if (sure) library.emptyTrash();
+  }
+
+  function newNote() {
+    openNote(library.create().id);
+    globalThis.navigator?.storage?.persist?.().catch(() => {});       // ask the browser not to clear the notes
+  }
+
+  async function openWelcome() {
+    const text = await welcomeText();
+    if (!text) {
+      toasts.show('The welcome note could not be loaded. Are you online?', { tone: 'error' });
+      return;
+    }
+    const { added } = library.add([{ id: WELCOME_ID, text, file: 'Welcome to Lemma' }]);
+    const note = added[0] ?? library.list().find((entry) => entry.text === text) ?? library.trashed().find((entry) => entry.text === text);
+    if (!note) return;
+    if (note.trashed) library.restore(note.id);
+    openNote(note.id);
+  }
+
+  async function printNote() {
+    await compiler.run();              // what is printed is what is written
+    preview.typesetAll();
+    globalThis.print();
+  }
+
+  const notes = createNotesPanel({
+    library,
+    settings,
+    actions: {
+      open: (id) => openNote(id),
+      create: newNote,
+      duplicate: (id) => {
+        const copy = library.duplicate(id);
+        if (copy) openNote(copy.id);
+      },
+      download: transfer.downloadNote,
+      pin: (id, pinned) => library.pin(id, pinned),
+      trash: trashNote,
+      restore: (id) => library.restore(id),
+      remove: removeNote,
+      emptyTrash,
+      importFiles: () => transfer.importFiles(),
+      exportAll: transfer.exportAll,
+      welcome: openWelcome,
+    },
+  });
+
+  const sidebar = mountSidebar({
+    sidebar: shell.sidebar,
+    toggle: shell.sidebarToggle,
+    backdrop: shell.sidebarBackdrop,
+    settings,
+    panels: [
+      { id: 'notes', label: 'Notes', icon: 'note', panel: notes },
+      { id: 'outline', label: 'Outline', icon: 'outline', panel: outline },
+    ],
+  });
+
+  /* ── commands: what menus, buttons and keys run ─────────── */
+  commands.register({ id: 'note.new', title: 'New note', key: 'Mod-Alt-n', run: newNote });
+  commands.register({ id: 'note.duplicate', title: 'Duplicate this note', run: () => openNote(library.duplicate(current).id) });
+  commands.register({ id: 'note.download', title: 'Download this note (.tex)', run: () => transfer.downloadNote(current) });
+  commands.register({ id: 'note.print', title: 'Print, or save as PDF', key: 'Mod-p', run: printNote });
+  commands.register({ id: 'note.trash', title: 'Move this note to the trash', run: () => trashNote(current) });
+  commands.register({ id: 'notes.import', title: 'Import files\u2026', run: () => transfer.importFiles() });
+  commands.register({ id: 'notes.export', title: 'Download all notes (.zip)', run: transfer.exportAll });
+  commands.register({
+    id: 'notes.search', title: 'Search notes', key: 'Mod-Shift-f',
+    run: () => {
+      sidebar.show('notes');
+      notes.focusSearch();
+    },
+  });
+  commands.register({ id: 'outline.show', title: 'Show the outline', key: 'Mod-Shift-o', run: () => sidebar.show('outline', { focus: true }) });
+  commands.register({ id: 'sidebar.toggle', title: 'Show or hide the sidebar', key: 'Mod-\\', run: () => sidebar.setOpen(!sidebar.isOpen(), { focus: true }) });
+
+  const entry = (id, name, extra = {}) => ({ label: commands.get(id).title, icon: name, hint: commands.hint(id), run: () => commands.run(id), ...extra });
+  const noteMenu = h('button', { class: 'btn icon ghost', id: 'note-menu', type: 'button', title: 'This note', 'aria-label': 'This note' }, icon('more'));
+  noteMenu.addEventListener('click', () => openMenu(noteMenu, [
+    entry('note.new', 'plus'),
+    entry('note.duplicate', 'duplicate'),
+    entry('note.download', 'download'),
+    entry('note.print', 'print'),
+    null,
+    entry('notes.import', 'upload'),
+    entry('notes.export', 'download'),
+    null,
+    entry('note.trash', 'trash', { danger: true }),
+  ], { align: 'end' }));
+  shell.topbarActions.append(layoutSwitch(settings), noteMenu);
+
+  // Before the editor sees the key: a command's key means the same wherever the focus is, and
+  // the editor reads a key by the character it makes, which Caps Lock changes.
+  addEventListener('keydown', (event) => {
+    // Not half of a composed character, and not behind a question or a menu that waits for its answer.
+    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], .menu')) return;
+    if (commands.handle(event)) event.stopPropagation();
+  }, true);
+
+  /* ── files dropped on the window ────────────────────────── */
+  const dropTarget = h('div', { class: 'drop-target', hidden: true }, h('div', { class: 'drop-card' }, icon('upload'), h('b', 'Drop to import'), 'LaTeX files become notes; a zip of notes is unpacked.'));
+  document.body.append(dropTarget);
+  const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  let dragDepth = 0;
+  const endDrag = () => {
+    dragDepth = 0;
+    dropTarget.hidden = true;
+  };
+  addEventListener('dragenter', (event) => {
+    if (!carriesFiles(event)) return;
+    dragDepth += 1;
+    dropTarget.hidden = false;
+  });
+  addEventListener('dragleave', (event) => {
+    if (!carriesFiles(event)) return;
+    dragDepth -= 1;
+    if (dragDepth <= 0) endDrag();
+  });
+  addEventListener('dragover', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();                     // or the browser opens the file instead
+    event.dataTransfer.dropEffect = 'copy';
+  }, true);
+  addEventListener('drop', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();                    // not text for the editor to insert: files to import
+    endDrag();
+    transfer.importFiles([...event.dataTransfer.files]);
+  }, true);
+
+  /* ── the engine's state ─────────────────────────────────── */
   const startEngine = () => {
     engine.start({ pyodideUrl: settings.get('engine.pyodideUrl') }).catch(() => { /* shown by onStatus */ });
     compiler.run();
@@ -203,6 +537,7 @@ export async function startApp(root) {
       if (engineFailed && shown) preview.setNotice(null);
       engineFailed = false;
       engineWasUp = true;
+      transfer.nameNotes();
     } else if (status.state === 'loading') {
       engineWasUp = false;
       shell.setEngineStatus('loading', status.message);
@@ -228,16 +563,27 @@ export async function startApp(root) {
     }
   });
 
-  addEventListener('pagehide', () => saveSoon.flush());
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') saveSoon.flush();
+  /* ── the page's own comings and goings ──────────────────── */
+  addEventListener('pagehide', () => library.park());
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) library.refresh();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') library.flush();
+    else library.refresh();                      // other tabs may have written while this one was away
+  });
+  addEventListener('hashchange', () => {
+    const id = ROUTE.exec(location.hash)?.[1];
+    if (!openNote(id, { history: 'none' })) remember(current, 'replace');
+  });
+  addEventListener('beforeprint', () => preview.typesetAll());
 
+  showSaveState();
   syncCursor();
   startEngine();
-  editor.focus();
+  openNote(current, { history: 'replace' });
 
-  const app = { settings, engine, editor, preview, compiler, shell };
+  const app = { settings, engine, editor, preview, compiler, shell, library, commands, sidebar, toasts, openNote };
   globalThis.lemma = app;   // for the console, and for the browser tests
   return app;
 }

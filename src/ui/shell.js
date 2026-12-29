@@ -1,5 +1,5 @@
-/* The application frame: top bar, workspace panes and status bar. Feature
- * modules mount themselves into the regions returned by mountShell(). */
+/* The application frame: top bar, sidebar, workspace panes and status bar.
+ * Feature modules mount themselves into the regions returned by mountShell(). */
 
 import { h } from '../core/dom.js';
 import { formatCount } from '../core/util.js';
@@ -15,9 +15,14 @@ const plural = (count, word) => `${formatCount(count)} ${word}${count === 1 ? ''
 
 export function mountShell(root) {
   const topbarActions = h('div', { class: 'topbar-group', id: 'topbar-actions' });
-  const topbar = h('header', { class: 'topbar' }, brand(), h('div', { class: 'topbar-spacer' }), topbarActions);
+  const sidebarToggle = h('button', {
+    class: 'btn icon ghost', id: 'sidebar-toggle', type: 'button', 'aria-controls': 'sidebar', 'aria-expanded': 'false',
+    title: 'Notes and outline', 'aria-label': 'Notes and outline',
+  }, icon('menu'));
+  const topbar = h('header', { class: 'topbar' }, sidebarToggle, brand(), h('div', { class: 'topbar-spacer' }), topbarActions);
 
-  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar', hidden: true });
+  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar', 'aria-label': 'Notes and outline', hidden: true });
+  const sidebarBackdrop = h('div', { class: 'sidebar-backdrop', hidden: true });
   const editorPane = h('section', { class: 'pane pane-editor', id: 'pane-editor', 'aria-label': 'Editor' });
   const previewPane = h('section', { class: 'pane pane-preview', id: 'pane-preview', 'aria-label': 'Preview' });
   const splitter = h('div', {
@@ -29,6 +34,8 @@ export function mountShell(root) {
   const engineDot = h('span', { class: 'status-dot', dataset: { state: 'idle' } });
   const engineText = h('span', 'engine not started');
   const problems = h('button', { class: 'status-item status-button', id: 'status-problems', type: 'button', hidden: true });
+  // "Saved" changes with every pause in typing, so it is not announced; "Not saved" is.
+  const saved = h('span', { class: 'status-item status-saved', id: 'status-saved' });
   const unsaved = h('span', { class: 'status-item status-unsaved', id: 'status-unsaved', role: 'status', hidden: true }, icon('warning'), 'Not saved');
   const timing = h('span', { class: 'status-item', id: 'status-timing', title: 'Time the engine took to compile the note' });
   const position = h('span', { class: 'status-item', id: 'status-position' });
@@ -39,18 +46,19 @@ export function mountShell(root) {
     { class: 'statusbar' },
     h('span', { class: 'status-item', id: 'status-engine', role: 'status' }, engineDot, engineText),
     problems,
+    saved,
     unsaved,
     h('span', { class: 'status-spacer' }),
     timing, position, counts, versionText,
   );
 
-  root.replaceChildren(topbar, sidebar, workspace, statusbar);
+  root.replaceChildren(topbar, sidebar, workspace, statusbar, sidebarBackdrop);
 
   let problemsAction = null;
   problems.addEventListener('click', () => problemsAction?.());
 
   return {
-    topbar, topbarActions, sidebar, workspace, editorPane, previewPane, splitter, statusbar,
+    topbar, topbarActions, sidebar, sidebarToggle, sidebarBackdrop, workspace, editorPane, previewPane, splitter, statusbar,
 
     setEngineStatus(state, text) {
       engineDot.dataset.state = state;
@@ -77,10 +85,18 @@ export function mountShell(root) {
       problems.disabled = false;
     },
 
-    /** Say that the note is not being stored, and why; null when it is. */
-    setSaveProblem(reason) {
-      unsaved.hidden = reason === null;
-      unsaved.title = reason ?? '';
+    /**
+     * Whether what was typed is stored: 'saved', 'saving', or 'unsaved' with
+     * the reason it cannot be stored.
+     */
+    setSaveState(state, reason = '') {
+      unsaved.hidden = state !== 'unsaved';
+      unsaved.title = reason;
+      saved.hidden = state === 'unsaved';
+      if (saved.dataset.state === state || state === 'unsaved') return;
+      saved.dataset.state = state;
+      if (state === 'saving') saved.replaceChildren('Saving\u2026');
+      else saved.replaceChildren(icon('check'), 'Saved');
     },
 
     setCompileTime(ms) {

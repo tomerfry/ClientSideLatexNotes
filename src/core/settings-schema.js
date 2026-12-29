@@ -267,6 +267,37 @@ export const SCHEMA = [
     options: [choice('right', 'Right of the editor'), choice('left', 'Left of the editor'), choice('below', 'Below the editor')],
     label: 'Preview position', description: 'Where the preview sits relative to the editor.', category: 'Layout', section: 'Workspace',
   },
+  {
+    key: 'layout.sidebar', type: 'boolean', default: true,
+    label: 'Show the sidebar', description: 'The notes and the outline, beside the workspace. On a narrow screen the sidebar opens over the workspace instead, and closes again by itself.',
+    category: 'Layout', section: 'Sidebar',
+  },
+  {
+    key: 'layout.sidebarPanel', type: 'select', default: 'notes',
+    options: [choice('notes', 'Notes'), choice('outline', 'Outline')],
+    label: 'Sidebar shows', description: 'Which panel of the sidebar is open.', category: 'Layout', section: 'Sidebar',
+  },
+  {
+    key: 'layout.sidebarWidth', type: 'number', default: 272, min: 200, max: 520, step: 4, unit: 'px', integer: true,
+    label: 'Sidebar width', description: 'How wide the sidebar is beside the workspace.', category: 'Layout', section: 'Sidebar',
+  },
+
+  /* ── Notes ──────────────────────────────────────────────── */
+  {
+    key: 'notes.sort', type: 'select', default: 'updated',
+    options: [choice('updated', 'Last changed first'), choice('created', 'Newest first'), choice('title', 'By name')],
+    label: 'Order', description: 'How the list of notes is ordered. Pinned notes always come first.', category: 'Notes', section: 'List',
+  },
+  {
+    key: 'notes.saveDelay', type: 'number', default: 600, min: 100, max: 10000, step: 100, unit: 'ms', integer: true,
+    label: 'Save after', description: 'How long after the last keystroke a note is written to the browser\u2019s storage. Leaving the tab writes it at once.',
+    category: 'Notes', section: 'Keeping',
+  },
+  {
+    key: 'notes.trashDays', type: 'number', default: 30, min: 0, max: 3650, step: 1, unit: 'days', integer: true,
+    label: 'Empty the trash after', description: 'Notes in the trash are deleted for good once they have been there this long. 0 keeps them until you empty the trash.',
+    category: 'Notes', section: 'Keeping',
+  },
 
   /* ── Engine ─────────────────────────────────────────────── */
   {
