@@ -1,0 +1,5 @@
+# Keep line endings stable across Windows / Linux checkouts (CI runs on Linux).
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+*.ico binary
