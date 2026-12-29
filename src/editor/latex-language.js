@@ -7,7 +7,7 @@
  * the end of the paragraph, so one stray `$` cannot repaint a whole note.
  */
 
-import { StreamLanguage, Tag, foldService, indentService, countColumn } from '../../vendor/codemirror/codemirror.js';
+import { StreamLanguage, Tag, foldService, indentService } from '../../vendor/codemirror/codemirror.js';
 
 export const texTags = {
   command: Tag.define(),
@@ -336,25 +336,29 @@ export function closesAtStart(text) {
   return Boolean(m) && m[1] !== 'document';
 }
 
-/** Indentation for the line at `pos`, as a column, or null for "as the line above". */
+/** Indentation for the line at `pos`, as a column, or null for "as it is". */
 export function latexIndentation(context, pos) {
   const before = context.lineAt(pos, -1);
   const after = context.lineAt(pos, 1);
   const { state } = context;
-  let previous;
-  let current;
+  let previous;       // the line this one follows
+  let base;           // ...and how far that one is indented
   if (before.from !== after.from || before.text !== after.text) {
-    previous = before.text;           // Enter was pressed at pos
-    current = after.text;
+    // Enter is pressed at pos. Inside the line's own indentation, what follows
+    // is the whole line: it keeps the indentation it has.
+    if (before.text.trim() === '') return null;
+    previous = before.text;
+    base = context.lineIndent(pos, -1);
   } else {
-    current = after.text;             // an existing line is re-indented
+    // An existing line is re-indented.
     let number = state.doc.lineAt(pos).number - 1;
     while (number >= 1 && state.doc.line(number).text.trim() === '') number -= 1;
     if (number < 1) return null;
-    previous = state.doc.line(number).text;
+    const line = state.doc.line(number);
+    previous = line.text;
+    base = context.lineIndent(line.from);   // the indentation it is being given, if it is one of several
   }
-  const base = countColumn(/^\s*/.exec(previous)[0], state.tabSize);
-  const levels = indentDelta(previous) - (closesAtStart(current) ? 1 : 0);
+  const levels = indentDelta(previous) - (closesAtStart(after.text) ? 1 : 0);
   return Math.max(0, base + levels * context.unit);
 }
 

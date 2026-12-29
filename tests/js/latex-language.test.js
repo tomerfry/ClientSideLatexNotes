@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { EditorState, IndentContext, Text, ensureSyntaxTree, indentUnit } from '../../vendor/codemirror/codemirror.js';
 import {
-  closesAtStart, foldRangeAt, indentDelta, latexIndentation, latexLanguage, stripComment,
+  EditorSelection, EditorState, IndentContext, Text, ensureSyntaxTree, indentSelection, indentUnit, insertNewlineAndIndent,
+} from '../../vendor/codemirror/codemirror.js';
+import {
+  closesAtStart, foldRangeAt, indentDelta, latexIndent, latexIndentation, latexLanguage, stripComment,
 } from '../../src/editor/latex-language.js';
 
 /** [[token name, text], ...] for every highlighted token of `doc`. */
@@ -176,6 +178,41 @@ test('Enter indents after \\begin and keeps the level otherwise', () => {
   assert.equal(indentAfterEnter('\\[', 2), 2);
   // Enter between \begin{x} and \end{x}: the closing line goes back out
   assert.equal(indentAfterEnter('\\begin{x}\\end{x}', 9), 0);
+});
+
+/** The document after a command ran with the cursor at `pos`, or with `selection`. */
+function after(command, doc, selection) {
+  let state = EditorState.create({
+    doc, selection: typeof selection === 'number' ? { anchor: selection } : selection,
+    extensions: [latexIndent, indentUnit.of('  ')],
+  });
+  command({ state, dispatch: (transaction) => { state = transaction.state; } });
+  return state.doc.toString();
+}
+
+test('Enter inside a line\u2019s indentation leaves the line indented as it was', () => {
+  // The editor drops the spaces around the cursor and asks how far to indent what follows.
+  assert.equal(after(insertNewlineAndIndent, '\\begin{a}\n    deep', 10), '\\begin{a}\n\n    deep');
+  assert.equal(after(insertNewlineAndIndent, '\\begin{a}\n    deep', 12), '\\begin{a}\n  \n    deep');
+  assert.equal(after(insertNewlineAndIndent, '\\begin{a}\n    deep', 14), '\\begin{a}\n    \n    deep');
+  assert.equal(after(insertNewlineAndIndent, '    \\end{a}', 0), '\n    \\end{a}');
+  assert.equal(after(insertNewlineAndIndent, '  \\item a', 2), '\n  \\item a');
+  // ...while Enter after some text still indents by what that text opens
+  assert.equal(after(insertNewlineAndIndent, '  \\begin{a}x', 11), '  \\begin{a}\n    x');
+  assert.equal(after(insertNewlineAndIndent, '  one two', 5), '  one\n  two');
+  // an empty line inside an environment keeps its level
+  assert.equal(after(insertNewlineAndIndent, '\\begin{a}\n  \n\\end{a}', 12), '\\begin{a}\n\n  \n\\end{a}');
+});
+
+test('re-indenting several lines at once gets each one right the first time', () => {
+  const messy = '\\begin{a}\n\\begin{b}\nx\n\\[\ny\n\\]\n\\end{b}\n        \\end{a}\nafter';
+  const tidy = '\\begin{a}\n  \\begin{b}\n    x\n    \\[\n      y\n    \\]\n  \\end{b}\n\\end{a}\nafter';
+  const all = EditorSelection.single(0, messy.length);
+  assert.equal(after(indentSelection, messy, all), tidy);
+  assert.equal(after(indentSelection, tidy, EditorSelection.single(0, tidy.length)), tidy);
+  // a part of the note follows the line above the selection
+  const part = '    \\begin{a}\nx\ny\n\\end{a}';
+  assert.equal(after(indentSelection, part, EditorSelection.single(14, part.length)), '    \\begin{a}\n      x\n      y\n    \\end{a}');
 });
 
 test('typing \\end re-indents its line', () => {
