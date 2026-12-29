@@ -17,7 +17,7 @@ server and nothing you write leaves your machine.
 | | Milestone |
 |---|---|
 | ✅ | Project scaffold, CI, GitHub Pages deployment |
-| ⬜ | LaTeX engine (Python): tokenizer, parser, HTML renderer, diagnostics |
+| ✅ | LaTeX engine (Python): tokenizer, parser, HTML renderer, diagnostics ([how it works](docs/engine.md)) |
 | ⬜ | Editor with live preview (Pyodide worker, KaTeX math) |
 | ⬜ | Context-aware autocomplete with symbol previews and snippets |
 | ⬜ | Notes library: local storage, import / export |
@@ -32,9 +32,10 @@ src/                browser code - plain ES modules, no framework, no bundler
   core/             dom helpers, utilities
   ui/               application frame and widgets
 styles/             design tokens (themes are sets of token values) and layout
-python/texnotes/    the engine - pure standard-library Python
+python/texnotes/    the engine - pure standard-library Python (docs/engine.md)
 python/manifest.json  files the browser downloads into Pyodide's filesystem
 tests/python/       engine tests (run natively: no browser needed)
+tests/fixtures/     LaTeX notes used by the tests
 tests/js/           unit tests for the browser modules (node --test)
 tools/              dev server, static checks, site assembly
 ```

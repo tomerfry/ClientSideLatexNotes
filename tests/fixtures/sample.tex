@@ -1,0 +1,118 @@
+% A note that exercises most of what the engine understands.
+% It must compile without a single diagnostic: the tests check that.
+\documentclass{article}
+\usepackage{amsmath, amssymb, amsthm}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\pd}[2][x]{\frac{\partial #2}{\partial #1}}
+\DeclareMathOperator{\rank}{rank}
+\newcommand{\term}[1]{\textbf{\emph{#1}}}
+\newtheorem{fact}{Fact}[section]
+\newenvironment{aside}{\begin{quote}\itshape}{\end{quote}}
+
+\title{Real analysis in one page}
+\author{Ada Lovelace \and Emmy Noether}
+\date{Spring term}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A tour of sequences, limits and completeness --- with every construct the
+preview knows how to draw.
+\end{abstract}
+
+\tableofcontents
+
+\section{Sequences}\label{sec:seq}
+
+A \term{sequence} in $\R$ is a map $x \colon \mathbb{N} \to \R$, written $(x_n)$.
+It is ``bounded'' if $\sup_n \lvert x_n \rvert < \infty$; it costs 0\,\% extra
+to say so.\footnote{Boundedness is necessary for convergence, not sufficient.}
+
+\begin{definition}[Cauchy]\label{def:cauchy}
+A sequence $(x_n)$ is \emph{Cauchy} if for every $\varepsilon > 0$ there is an
+$N$ such that
+\[
+  \lvert x_m - x_n \rvert < \varepsilon \quad \text{whenever $m, n \ge N$.}
+\]
+\end{definition}
+
+\begin{theorem}[Completeness]\label{thm:complete}
+Every Cauchy sequence in $\R$ converges.
+\end{theorem}
+
+\begin{proof}
+By Definition~\ref{def:cauchy} the sequence is bounded, so it has a convergent
+subsequence. A Cauchy sequence with a convergent subsequence converges:
+\begin{equation}\label{eq:tri}
+  \lvert x_n - x \rvert \le \lvert x_n - x_{n_k} \rvert + \lvert x_{n_k} - x \rvert .
+\end{equation}
+Both terms on the right of \eqref{eq:tri} are small for large $n$ and $k$.
+\end{proof}
+
+\begin{fact}
+Theorem~\ref{thm:complete} fails in $\mathbb{Q}$.
+\end{fact}
+
+\subsection{Norms}
+
+For $v \in \R^n$ we write $\norm{v}$; note that $\rank A \le n$ and
+$\pd{f} = \pd[y]{f}$ only by accident.
+
+\begin{align}
+  \norm{u + v}^2 &= \norm{u}^2 + 2\langle u, v \rangle + \norm{v}^2 \nonumber \\
+                 &\le \bigl(\norm{u} + \norm{v}\bigr)^2 . \label{eq:triangle}
+\end{align}
+
+\begin{aside}
+Inequality~\eqref{eq:triangle} is the triangle inequality in disguise.
+\end{aside}
+
+\section{Examples}
+
+\begin{enumerate}
+  \item The sequence $x_n = 1/n$ converges to $0$.
+  \item\label{it:alt} The sequence $x_n = (-1)^n$ does not converge, but:
+    \begin{itemize}
+      \item it is bounded,
+      \item it has two convergent subsequences.
+    \end{itemize}
+  \item See Section~\ref{sec:seq} and item~\ref{it:alt}.
+\end{enumerate}
+
+\begin{description}
+  \item[Limit superior] the largest subsequential limit;
+  \item[Limit inferior] the smallest one.
+\end{description}
+
+\begin{table}
+  \centering
+  \begin{tabular}{l|cc}
+    \toprule
+    Sequence & Bounded & Convergent \\
+    \midrule
+    $1/n$ & yes & yes \\
+    $(-1)^n$ & yes & no \\
+    $n$ & no & no \\
+    \bottomrule
+  \end{tabular}
+  \caption{Three sequences}\label{tab:seq}
+\end{table}
+
+Table~\ref{tab:seq} summarises them. A piecewise formula:
+\[
+  \lvert x \rvert = \begin{cases} x & \text{if } x \ge 0, \\ -x & \text{otherwise.} \end{cases}
+\]
+
+\begin{verbatim}
+x = [(-1)**n for n in range(10)]   # $ and \ are plain text here
+\end{verbatim}
+
+Further reading: \cite{rudin}, or \url{https://en.wikipedia.org/wiki/Cauchy_sequence}.
+
+\begin{thebibliography}{9}
+\bibitem{rudin} W. Rudin, \emph{Principles of Mathematical Analysis}.
+\end{thebibliography}
+\end{document}

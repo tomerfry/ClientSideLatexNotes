@@ -1,6 +1,13 @@
 {
   "package": "texnotes",
   "files": [
-    "texnotes/__init__.py"
+    "texnotes/__init__.py",
+    "texnotes/api.py",
+    "texnotes/compiler.py",
+    "texnotes/lexer.py",
+    "texnotes/parser.py",
+    "texnotes/render.py",
+    "texnotes/state.py",
+    "texnotes/textdata.py"
   ]
 }
