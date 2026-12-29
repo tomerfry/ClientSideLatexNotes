@@ -96,6 +96,15 @@ const theme = EditorView.theme({
     overflow: 'hidden',
   },
   '.cm-tooltip-lint': { padding: '0' },
+
+  /* The arguments of a command that was just inserted, to be filled in. */
+  '.cm-snippetField': {
+    backgroundColor: tint('--accent-2', 16), borderRadius: '2px', outline: `1px solid ${tint('--accent-2', 38)}`,
+  },
+  '.cm-snippetFieldPosition': {
+    display: 'inline-block', width: 0, height: '1.15em', margin: '0 -0.7px -0.7em', verticalAlign: 'text-top',
+    borderLeft: '1.4px dotted var(--accent-2)',
+  },
   '.cm-diagnostic': { padding: '6px 10px 6px 9px', borderLeftWidth: '3px', maxWidth: '34em' },
   '.cm-diagnostic-error': { borderLeftColor: 'var(--err)' },
   '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },

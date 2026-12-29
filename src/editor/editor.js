@@ -22,6 +22,7 @@ import { h } from '../core/dom.js';
 import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
 import { latexPairs } from './pairs.js';
+import { templates } from './snippets.js';
 import { editorTheme } from './theme.js';
 
 /* setting -> extension. Order here is the order of the gutters. */
@@ -105,6 +106,7 @@ export function createEditor({ parent, text = '', settings, keys: extraKeys = []
     Prec.high(keymap.of(extraKeys)),
     ...Object.entries(OPTIONS).map(([key, build]) => compartments[key].of(build(settings.get(key)))),
     ...combined.map((piece) => piece.compartment.of(piece.build(get))),
+    templates(),
     highlightSpecialChars(),
     history(),
     drawSelection(),
