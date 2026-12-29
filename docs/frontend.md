@@ -582,6 +582,16 @@ can be given another key. The tests press the keys as a German, a French, a
 British, a Dvorak and a Hebrew keyboard report them on Windows; none of
 those keyboards was pressed by hand, and a Mac was not tried.
 
+The search panel of the source looks for what is typed in it, character by
+character: `\nabla` is a backslash and five letters, and what replaces a
+match is put in as it was typed. CodeMirror reads `\n`, `\r` and `\t` in a
+query as a line break, a return and a tab unless the query is "literal", and
+its panel never makes a literal one, which finds nothing of what is most
+looked for in a text where commands begin with a backslash. `src/editor/search.js`
+follows every query that is set with the same one, literal. A regular
+expression is left as it is: there a line break can be looked for, and put
+in, as `\n`.
+
 Every command and its keys are listed in the settings, under Keys, where they
 can be changed. Some of what they come with:
 

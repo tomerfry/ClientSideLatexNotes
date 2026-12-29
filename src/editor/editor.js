@@ -16,7 +16,7 @@ import {
   crosshairCursor, drawSelection, dropCursor, foldGutter, highlightActiveLine,
   highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars, history,
   indentOnInput, indentUnit, keymap, lineNumbers, lintGutter, placeholder,
-  rectangularSelection, scrollPastEnd, search, setDiagnostics,
+  rectangularSelection, scrollPastEnd, setDiagnostics,
 } from '../../vendor/codemirror/codemirror.js';
 import { h } from '../core/dom.js';
 import { EDITOR_COMMANDS, fieldKeys } from './commands.js';
@@ -24,6 +24,7 @@ import { lineDirection } from './direction.js';
 import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
 import { latexPairs } from './pairs.js';
+import { literalSearch } from './search.js';
 import { mathShortcuts } from './shortcuts.js';
 import { templates } from './snippets.js';
 import { editorTheme } from './theme.js';
@@ -156,7 +157,7 @@ export function createEditor({
     indentOnInput(),
     latexLanguage,
     latexFolding,
-    search({ top: true }),
+    literalSearch(),
     placeholder('Write LaTeX here \u2014 the preview follows as you type.'),
     EditorView.contentAttributes.of({ 'aria-label': 'LaTeX source', autocapitalize: 'off', autocorrect: 'off' }),
     // The keys every text field has, and Tab. Those of the commands are not CodeMirror's to read (commandKey).
