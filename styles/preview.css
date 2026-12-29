@@ -1,0 +1,32 @@
+/* The preview pane around the note. The note itself is styled by
+ * document.css, inside its shadow root. */
+
+.preview-scroll {
+  flex: 1 1 auto; min-height: 0; overflow: auto; outline: none;
+  overflow-anchor: auto;
+  /* squared paper, faint enough to read on */
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-attachment: local;
+}
+.preview-host { display: block; min-height: 100%; }
+
+.preview-notice {
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; place-content: center; justify-items: center; gap: .8rem;
+  padding: 2rem; text-align: center;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+}
+.notice-title { font: italic 400 1.55rem/1.2 var(--font-doc); color: var(--ink); }
+.notice-text { max-width: 31rem; color: var(--ink-dim); font-size: 13.5px; }
+.preview-notice[data-tone="error"] .notice-title { color: var(--err); }
+.notice-spinner { display: flex; gap: 1rem; font: 2.3rem/1 var(--font-doc); color: var(--accent); }
+.notice-spinner span { animation: notice-bob 1.25s var(--ease) infinite; }
+.notice-spinner span:nth-child(2) { animation-delay: .16s; }
+.notice-spinner span:nth-child(3) { animation-delay: .32s; }
+@keyframes notice-bob {
+  0%, 60%, 100% { transform: translateY(0); opacity: .3; }
+  30% { transform: translateY(-.5rem); opacity: 1; }
+}

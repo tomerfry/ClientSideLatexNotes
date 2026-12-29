@@ -1,0 +1,295 @@
+/* The rendered note.
+ *
+ * This sheet is loaded inside the preview's shadow root, so nothing here can
+ * touch the application and no application rule can touch the note. Colours
+ * and fonts come from the design tokens (custom properties inherit into the
+ * shadow tree); sizes come from the --doc-* variables the preview sets from
+ * the settings.
+ *
+ * The class names are the ones the engine emits (python/texnotes/render.py).
+ */
+
+:host { display: block; }
+
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+
+.page { position: relative; max-width: var(--doc-width, 46rem); margin: 0 auto; padding: 2.4rem 2.4rem 45vh; }
+
+.doc {
+  color: var(--ink);
+  font-family: var(--doc-font, var(--font-doc));
+  font-size: var(--doc-font-size, 17px);
+  line-height: var(--doc-line-height, 1.6);
+  overflow-wrap: break-word;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
+.doc ::selection { background: var(--selection); }
+
+/* ── the bar beside the block being edited ─────────────────── */
+.marker {
+  position: absolute; left: .9rem; top: 0; width: 3px; height: 0;
+  border-radius: 2px; background: var(--doc-accent); opacity: 0;
+  transition: transform var(--dur) var(--ease), height var(--dur) var(--ease), opacity var(--dur) var(--ease);
+  pointer-events: none;
+}
+.marker.on { opacity: .6; }
+
+.empty { color: var(--ink-dim); font: 14px/1.5 var(--font-ui); text-align: center; padding: 18vh 1rem 0; }
+.empty b { display: block; margin-bottom: .3em; font: italic 400 1.5rem var(--font-doc); color: var(--ink); }
+
+/* A note can be thousands of blocks long and is edited one block at a time,
+   so nothing here uses the sibling combinators + and ~: with one in play the
+   browser re-styles every block of the note whenever one is put in or taken
+   out. What follows what is the engine's business (see the classes "cont" and
+   "noindent"), and space between siblings comes from collapsing margins. */
+
+/* ── paragraphs ────────────────────────────────────────────── */
+p, .p { margin: 0 0 .85em; }
+.doc.justify p, .doc.justify .p { text-align: justify; hyphens: auto; }
+.doc.indent p, .doc.indent .p { margin-bottom: 0; text-indent: 1.5em; }
+.doc.indent p.cont, .doc.indent p.noindent, .doc.indent .p.cont, .doc.indent .p.noindent, .doc.indent .tail,
+.doc.indent .thm > :first-child, .doc.indent .proof > :first-child, .doc.indent .item-body > :first-child,
+.doc.indent td p, .doc.indent .caption p { text-indent: 0; }
+.doc.indent .p > * { text-indent: 0; }
+p:has(> .hfill) { display: flex; flex-wrap: wrap; }
+.hfill { flex: 1 1 1em; }
+.hspace { display: inline-block; }
+.parbreak { display: block; height: .7em; }
+.vspace { max-height: 60vh; }
+.centerline { display: block; text-align: center; }
+.tail { margin-top: -.5em; }
+
+strong, b { font-weight: 700; }
+.sc { font-variant-caps: small-caps; }
+.tt { font-family: var(--font-mono); font-size: .88em; }
+.sf { font-family: var(--font-ui); font-size: .95em; }
+.rm { font-family: var(--doc-font, var(--font-doc)); }
+.up { font-style: normal; }
+.md { font-weight: 400; }
+.normal { font-style: normal; font-weight: 400; font-variant: normal; font-family: var(--doc-font, var(--font-doc)); }
+.nowrap { white-space: nowrap; }
+.fbox { border: 1px solid currentColor; padding: .08em .35em; }
+.colorbox { padding: .08em .35em; border-radius: 2px; }
+.alert { color: var(--err); }
+.phantom { visibility: hidden; }
+.todo {
+  padding: 0 .4em; border: 1px solid var(--warn); border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  font: .8em var(--font-ui);
+}
+mark { background: color-mix(in srgb, var(--doc-accent) 32%, transparent); color: inherit; padding: 0 .1em; }
+sup, sub { line-height: 0; }
+
+.sz-tiny { font-size: .6em; } .sz-scriptsize { font-size: .7em; } .sz-footnotesize { font-size: .8em; }
+.sz-small { font-size: .9em; } .sz-normalsize { font-size: 1em; } .sz-large { font-size: 1.2em; }
+.sz-Large { font-size: 1.44em; } .sz-LARGE { font-size: 1.73em; } .sz-huge { font-size: 2.07em; } .sz-Huge { font-size: 2.49em; }
+
+.tex-logo { white-space: nowrap; }
+.tex-logo .la { font-size: .72em; vertical-align: .28em; margin: 0 -.12em 0 -.33em; text-transform: uppercase; }
+.tex-logo .e { vertical-align: -.22em; margin: 0 -.1em 0 -.14em; text-transform: uppercase; }
+.tex-logo .eps { vertical-align: -.22em; }
+
+/* ── links and references ──────────────────────────────────── */
+a { color: var(--doc-link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; border-radius: 2px; }
+.link.mono { font-family: var(--font-mono); font-size: .86em; overflow-wrap: anywhere; }
+.link.disabled { color: var(--ink-dim); text-decoration: line-through; }
+.ref.missing, .cite-key { color: var(--err); font-weight: 700; cursor: help; }
+.cite-key { font: .86em var(--font-mono); }
+.fn-ref { font-size: .7em; padding-left: .08em; }
+.flash { animation: flash 1.4s var(--ease); }
+@keyframes flash {
+  0%, 35% { background: color-mix(in srgb, var(--doc-accent) 34%, transparent); box-shadow: 0 0 0 .3em color-mix(in srgb, var(--doc-accent) 34%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 .3em transparent; }
+}
+
+/* ── headings and the title ────────────────────────────────── */
+.sec { margin: 1.7em 0 .6em; font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.doc > .sec:first-child { margin-top: .4em; }
+.sec-part { font-size: 1.9em; text-align: center; margin: 2em 0 1.1em; }
+.sec-chapter { font-size: 1.75em; }
+.sec-section { font-size: 1.42em; }
+.sec-subsection { font-size: 1.18em; }
+.sec-subsubsection { font-size: 1.05em; }
+.sec-paragraph, .sec-subparagraph { font-size: 1em; margin: 1.1em 0 .3em; }
+.sec-num { margin-right: .75em; color: var(--doc-accent); font-variant-numeric: lining-nums; }
+.sec-part .sec-num { display: block; margin: 0 0 .3em; font-size: .6em; font-weight: 400; letter-spacing: .08em; }
+
+.title-block { margin: .6em 0 2.2em; text-align: center; }
+.doc-title { margin: 0 0 .55em; font-size: 1.95em; font-weight: 400; line-height: 1.2; text-wrap: balance; }
+.doc-author { font-size: 1.15em; }
+.author-sep { display: inline-block; width: 2.2em; }
+.doc-date { margin-top: .45em; color: var(--ink-dim); }
+
+.toc { margin: 1.2em 0 2em; padding: 1em 1.3em; border: 1px solid var(--rule); border-radius: 8px; }
+.toc-title { margin-bottom: .45em; font-size: 1.15em; font-weight: 700; }
+.toc ul { margin: 0; padding: 0; list-style: none; }
+.toc li { margin-top: .12em; }
+.toc a { color: inherit; }
+.toc a:hover { color: var(--doc-link); }
+.toc-l0 { margin-top: .5em; font-weight: 700; }
+.toc-l2 { padding-left: 1.6em; font-size: .95em; }
+.toc-l3 { padding-left: 3.4em; font-size: .9em; }
+.toc-num { display: inline-block; min-width: 1.9em; margin-right: .35em; color: var(--ink-dim); }
+
+/* ── formulas ──────────────────────────────────────────────── */
+.katex { font-size: calc(var(--math-scale, 1) * 1em); }
+.tex-display { margin: .95em 0; text-align: center; }
+/* Wide formulas scroll sideways. The padding keeps tall symbols, and the
+   2px strut KaTeX puts after an equation number, inside the scrolling box. */
+.tex-display > .katex-display { margin: -.4em 0; padding: .4em 2px; overflow-x: auto; overflow-y: hidden; }
+.tex-display > .katex-display > .katex { white-space: nowrap; }
+.item-body > .tex-display:first-child, .thm > .tex-display:first-child { margin-top: .3em; }
+
+/* not typeset yet, or cannot be */
+.tex:not(.tex-done), .tex-failed {
+  font: .84em/1.5 var(--font-mono); color: var(--ink-dim); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.tex-failed { color: var(--err); text-decoration: underline wavy color-mix(in srgb, var(--err) 55%, transparent); text-underline-offset: 3px; cursor: help; }
+.tex-display.tex-failed { text-align: left; text-decoration: none; padding: .6em .9em; border: 1px dashed color-mix(in srgb, var(--err) 55%, transparent); border-radius: 6px; }
+.tex-failed-message { display: block; margin-top: .45em; font: 12.5px/1.4 var(--font-ui); white-space: normal; }
+/* while a formula is being typed its errors stay quiet */
+.editing .tex-failed, .editing.tex-failed { color: var(--ink-dim); text-decoration-color: transparent; border-color: var(--rule); }
+.tex-undefined { color: var(--err); }
+.tex-error, .tex-unknown { font: .86em var(--font-mono); color: var(--err); }
+.tex-unknown { border-bottom: 1px dotted currentColor; cursor: help; }
+
+/* ── lists ─────────────────────────────────────────────────── */
+.list { margin: .55em 0 .85em; padding: 0; list-style: none; }
+.list > li { display: grid; grid-template-columns: minmax(2.1em, max-content) minmax(0, 1fr); column-gap: .55em; }
+.list > li { margin-top: .28em; }
+.list > li:first-child { margin-top: 0; }
+.item-label { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums; }
+.itemize > li > .item-label { color: var(--doc-accent); }
+.item-body > :first-child { margin-top: 0; }
+.item-body > :last-child { margin-bottom: 0; }
+.list .list { margin: .3em 0; }
+.description { margin: .55em 0 .85em; }
+.desc-item { padding-left: 1.6em; margin-top: .28em; }
+.desc-item:first-child { margin-top: 0; }
+.desc-item > p:first-child { text-indent: -1.6em; }
+.desc-item > :last-child { margin-bottom: 0; }
+
+/* ── theorems and proofs ───────────────────────────────────── */
+.thm {
+  margin: 1.1em 0; padding: .75em 1.1em .75em 1.15em;
+  border-left: 3px solid var(--doc-accent);
+  border-radius: 0 7px 7px 0;
+  background: color-mix(in srgb, var(--doc-accent) 7%, transparent);
+}
+.thm > :last-child, .proof > :last-child { margin-bottom: 0; }
+.thm-plain { font-style: italic; }
+.thm-plain .katex, .thm-plain .tex, .thm-plain .verbatim, .thm-plain .tt { font-style: normal; }
+.thm-head { font-style: normal; font-weight: 700; }
+.thm-name { color: var(--doc-accent); }
+.thm-note { font-weight: 400; }
+.thm-definition { border-left-color: var(--doc-accent-2); background: color-mix(in srgb, var(--doc-accent-2) 7%, transparent); }
+.thm-definition .thm-name { color: var(--doc-accent-2); }
+.thm-remark { border-left-color: var(--rule); background: none; padding-top: .2em; padding-bottom: .2em; }
+.thm-remark .thm-head { font-style: italic; font-weight: 400; }
+.thm-remark .thm-name { color: inherit; }
+.proof { margin: .9em 0 1.2em; }
+.proof-head { font-style: italic; }
+.qed { float: right; margin-left: 1em; }
+
+/* ── other environments ────────────────────────────────────── */
+.env { margin: 1em 0; }
+.env > :last-child { margin-bottom: 0; }
+blockquote.env { margin: 1em 0; padding: .1em 0 .1em 1.2em; border-left: 3px solid var(--rule); color: var(--ink-dim); }
+.env-verse { white-space: pre-line; }
+.env-center { text-align: center; }
+.env-flushleft { text-align: left; }
+.env-flushright { text-align: right; }
+.env-abstract { margin: 1.4em 2.6em 1.8em; font-size: .93em; }
+.env-title { margin-bottom: .4em; font-weight: 700; }
+.env-abstract > .env-title { text-align: center; }
+.env-framed, .env-mdframed, .env-tcolorbox, .env-boxedminipage, .env-shaded, .env-frame,
+.env-block, .env-alertblock, .env-exampleblock {
+  padding: .75em 1.1em; border: 1px solid var(--rule); border-radius: 7px;
+}
+.env-shaded { border-color: transparent; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.env-alertblock { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+.env-alertblock > .env-title { color: var(--err); }
+.env-exampleblock { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.env-exampleblock > .env-title { color: var(--ok); }
+.env-leftbar { padding-left: 1.1em; border-left: 3px solid var(--rule); }
+.env-multicols { columns: 2; column-gap: 2em; }
+.env-columns { display: flex; gap: 1.6em; }
+.env-column { flex: 1 1 0; min-width: 0; margin: 0; }
+.env-minipage, .env-adjustbox { display: inline-block; max-width: 100%; vertical-align: top; }
+.env-small { font-size: .9em; } .env-footnotesize { font-size: .8em; } .env-large { font-size: 1.2em; }
+.env-doublespace { line-height: 2.2; } .env-onehalfspace { line-height: 1.9; }
+.env-unknown { position: relative; padding: 1em 1.1em .7em; border: 1px dashed var(--rule); border-radius: 7px; }
+.env-label {
+  position: absolute; top: -.8em; left: .9em; padding: 0 .45em;
+  background: var(--paper); color: var(--ink-dim); font: 11.5px/1.6 var(--font-mono); font-style: normal;
+}
+
+.verbatim, .unsupported pre {
+  margin: 1em 0; padding: .8em 1em; overflow-x: auto;
+  font: .82em/1.55 var(--font-mono); tab-size: 4;
+  border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.verbatim code, .unsupported code { font: inherit; }
+.unsupported { margin: 1em 0; border: 1px dashed var(--rule); border-radius: 7px; overflow: hidden; }
+.unsupported-label { padding: .4em .9em; border-bottom: 1px dashed var(--rule); color: var(--ink-dim); font: 12px var(--font-ui); }
+.unsupported pre { margin: 0; border-radius: 0; background: none; color: var(--ink-dim); }
+
+/* ── tables and floats ─────────────────────────────────────── */
+.table-wrap { margin: 1em 0; overflow-x: auto; }
+.float .table-wrap { margin: 0; }
+.tabular { margin: 0 auto; border-collapse: collapse; font-variant-numeric: lining-nums tabular-nums; }
+.tabular td { padding: .28em .75em; vertical-align: baseline; }
+.al-l, .al-p { text-align: left; } .al-c { text-align: center; } .al-r { text-align: right; }
+.al-p { min-width: 8em; }
+.bl { border-left: 1px solid var(--ink-dim); } .br { border-right: 1px solid var(--ink-dim); }
+.rule-thin > td { border-top: 1px solid var(--ink-dim); }
+.rule-thick > td { border-top: 2px solid var(--ink); }
+.rule-below-thin > td { border-bottom: 1px solid var(--ink-dim); }
+.rule-below-thick > td { border-bottom: 2px solid var(--ink); }
+
+.float { margin: 1.5em 0; text-align: center; }
+.float > :last-child { margin-bottom: 0; }
+.subfloat { display: inline-block; margin: .4em .6em; vertical-align: top; }
+.caption { margin: .65em auto 0; max-width: 90%; font-size: .93em; text-wrap: balance; }
+.float > .caption:first-child { margin: 0 auto .65em; }
+.cap-label { font-weight: 700; }
+.graphic { max-width: 100%; height: auto; vertical-align: middle; border-radius: 3px; }
+.graphic-missing, .graphic-blocked {
+  display: inline-block; padding: .9em 1.3em; border: 1px dashed var(--rule); border-radius: 7px;
+  color: var(--ink-dim); font: 12.5px var(--font-ui);
+}
+
+.rule { margin: 1.3em 0; border: 0; border-top: 1px solid var(--rule); }
+.pagebreak { position: relative; margin: 2.2em 0; border-top: 1px dashed var(--rule); break-after: page; }
+.pagebreak::after {
+  content: "page break"; position: absolute; top: -.8em; left: 50%; translate: -50% 0; padding: 0 .6em;
+  background: var(--paper); color: var(--ink-dim); font: 11px/1.6 var(--font-ui); letter-spacing: .06em; text-transform: uppercase;
+}
+
+/* ── bibliography and footnotes ────────────────────────────── */
+.bibliography { margin-top: 2em; }
+.bib > li { grid-template-columns: minmax(2.4em, max-content) minmax(0, 1fr); }
+.footnotes { margin-top: 2.6em; padding-top: .9em; border-top: 1px solid var(--rule); font-size: .88em; }
+.footnotes .item-label { color: var(--ink-dim); font-size: .85em; }
+.fn-back { margin-left: .25em; font-family: var(--font-ui); }
+
+@media (max-width: 640px) {
+  .page { padding: 1.4rem 1.1rem 40vh; }
+  .marker { left: .3rem; }
+  .env-abstract { margin-inline: .8em; }
+  .env-multicols { columns: 1; }
+  .env-columns { flex-direction: column; }
+}
+
+@media print {
+  .page { max-width: none; padding: 0; }
+  .marker, .empty { display: none; }
+  .pagebreak { border: 0; margin: 0; }
+  .pagebreak::after { content: none; }
+  .thm, .proof, .float, .verbatim, .tex-display { break-inside: avoid; }
+  .sec { break-after: avoid; }
+}
