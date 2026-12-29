@@ -7,12 +7,13 @@ typeset note appears on the right as you type. The compiler, the autocomplete
 engine and the lesson checker are real Python, executed client-side by
 [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly) - there is no
 server and nothing you write leaves your machine. The only things the page
-downloads are its own files and, once, the Python runtime (about 6 MB, from
-the jsDelivr CDN).
+downloads are its own files, once the Python runtime (about 6 MB, from the
+jsDelivr CDN), and an image that a note itself names by a web address.
 
 **Try it:** <https://tomerfry.github.io/ClientSideLatexNotes/>
 
-> Status: under active development. The roadmap below tracks what has landed.
+> Status: version 0.1. Everything on the roadmap below has landed; what is
+> known to be missing is under [Limits](#limits).
 
 ## Roadmap
 
@@ -27,6 +28,33 @@ the jsDelivr CDN).
 | ✅ | Notes in Hebrew, and any text written from the right: each paragraph set from its own side with its formulas left as they are, the names Hebrew has for theorems, proofs and dates, and an editor that keeps commands in order inside a Hebrew line ([how it works](docs/frontend.md#text-written-from-the-right)) |
 | ✅ | A command palette (one field that finds a note, a command, a heading, a theme or a setting by a few letters) and keys you can rebind: every command listed with its keys, a key taken from the command that had it and given back with Undo ([how it works](docs/frontend.md#commands-keys-and-the-palette)) |
 | ✅ | Lessons: twenty-four short ones, from a first paragraph to tables and a note in Hebrew. Each shows one thing with examples you can change, then asks you to write it and ticks what it asks as it comes true, however you wrote it. Nothing is locked; hints and the answer are there when asked for ([how they work, and how to write one](docs/lessons.md)) |
+
+## Limits
+
+What is known, said plainly:
+
+- **It is not TeX.** The engine reads the LaTeX that notes are written in:
+  text and its structure, theorems, lists, tables, references, a list of
+  references, commands and environments of your own, and the mathematics that
+  KaTeX typesets. It does not run packages. A TikZ picture is shown as its
+  source, a `.bib` file is not read, and a note is one file (`\input` is
+  ignored). What it does not know it says, at the place. A note is saved as
+  the `.tex` you wrote, so a full TeX can take it from there.
+- **A few names are drawn here that LaTeX does not define** (`\R`, `\N`, `\Z`,
+  for the sets of numbers). Define them yourself in a note that is to be
+  compiled elsewhere too.
+- **Images** are those a note names by a web address
+  (`\includegraphics{https://…}`); a file cannot be attached to a note. Such an
+  image is fetched from its server when the note is shown. Settings → Preview →
+  Load web images turns that off.
+- **What you write is kept in this browser**, on this device: notes, settings
+  and what you did in the lessons. Clearing the site's data clears them, so
+  export what matters (the menu of a note has “Download all notes”).
+- **Hebrew** is set in the fonts your computer has; none comes with the page.
+- **Browsers.** Developed in Chromium (Chrome and Edge, on Windows, and on
+  Linux in CI). Firefox and Safari use nothing that is known to be missing
+  there, but neither has been tried, and neither have macOS, a phone itself
+  or a screen reader itself.
 
 ## Architecture
 

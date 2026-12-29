@@ -207,7 +207,7 @@ try {
     assert.ok(await note.locator('.katex').count() >= 20, 'formulas are typeset');
     assert.equal(await note.locator('.tex:not(.tex-done)').count(), 0, 'no formula is left as source');
     assert.equal(await note.locator('.tex-failed').count(), 0);
-    assert.equal(await note.locator('.sec').count(), 5);
+    assert.equal(await note.locator('.sec').count(), 6);
     assert.match(await status('problems'), /No problems/);
     assert.match(await status('counts'), /\d+ words/);
     // KaTeX's fonts are served by the site and used: the note must not fall back to a system font
@@ -587,11 +587,11 @@ try {
   });
 
   await step('a setting changes the note at once', async () => {
-    assert.equal(await note.locator('.sec-num').count(), 5);
+    assert.equal(await note.locator('.sec-num').count(), 6);
     await lemma((app) => app.settings.set('document.numberSections', false));
     await until(() => note.locator('.sec-num').count(), (count) => count === 0, 'the section numbers to go');
     await lemma((app) => app.settings.reset('document.numberSections'));
-    await until(() => note.locator('.sec-num').count(), (count) => count === 5, 'the section numbers to return');
+    await until(() => note.locator('.sec-num').count(), (count) => count === 6, 'the section numbers to return');
   });
 
   await step('a reload brings back what was typed', async () => {
@@ -3433,8 +3433,36 @@ try {
     assert.deepEqual(await selected(), [before, 5], 'F3 is no longer its key');
     await tab.keyboard.press('F8');
     assert.deepEqual(await selected(), [next(before, 1), 5], 'F8 is');
+    await tab.evaluate(() => { globalThis.lemma.settings.reset('keys.bindings'); });
+    // What is looked for is what is typed: \nabla is a backslash and five letters, not a line
+    // break and "abla". And what replaces a match is put in as it was typed.
+    await writeSource(tab, 'a\\theta b\n\\nabla f = \\ref{x}\n\\nabla g', 0);
+    await field.click();
+    for (const [query, from] of [['\\nabla', 10], ['\\ref', 21], ['\\theta', 1]]) {
+      await tab.keyboard.press('Control+a');
+      await tab.keyboard.type(query);
+      await tab.keyboard.press('Enter');
+      assert.deepEqual(await selected(), [from, query.length], `${query} is found`);
+    }
+    assert.equal(await tab.locator('.cm-searchMatch').count(), 1, 'and marked in the text');
+    await tab.locator('.cm-search input[name="replace"]').fill('\\tau');
+    await tab.locator('.cm-search button[name="replace"]').click();
+    await until(text, (now) => now === 'a\\tau b\n\\nabla f = \\ref{x}\n\\nabla g', 'the match to be replaced by what was typed');
     await tab.keyboard.press('Escape');
     await until(() => tab.locator('.cm-search').count(), (count) => count === 0, 'the panel to close');
+    // Opened on a selection, the panel looks for what is selected.
+    await tab.evaluate(() => {
+      const { view } = globalThis.lemma.editor;
+      view.dispatch({ selection: { anchor: 8, head: 14 } });
+      view.focus();
+    });
+    await tab.keyboard.press('Control+f');
+    await field.waitFor({ timeout: STEP_TIMEOUT });
+    assert.equal(await field.inputValue(), '\\nabla');
+    await tab.keyboard.press('Enter');
+    assert.deepEqual(await selected(), [27, 6], 'the next one is found');
+    await tab.keyboard.press('Escape');
+    await until(() => tab.locator('.cm-search').count(), (count) => count === 0, 'the panel to close again');
     await visitor.close();
   });
 
