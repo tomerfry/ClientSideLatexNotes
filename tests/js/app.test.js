@@ -34,13 +34,15 @@ test('every document setting is an option the engine reads', () => {
   const understood = new Set([...engine.matchAll(/raw\.get\("(\w+)"/g)].map((match) => match[1]));
   assert.ok(understood.size >= 8);
   for (const name of Object.keys(options)) assert.ok(understood.has(name), `the engine does not read "${name}"`);
-  // "today" is the only option that is not a setting: the engine reads the clock
-  assert.deepEqual([...understood].filter((name) => !(name in options)), ['today']);
+  // The day is the only thing that is not a setting: "date" says which day it is (the engine
+  // reads the clock otherwise) and "today" what \\today prints, whatever the day.
+  assert.deepEqual([...understood].filter((name) => !(name in options)), ['today', 'date']);
 });
 
 test('document options follow the settings and default to what the engine defaults to', () => {
   const settings = new Settings({ schema: SCHEMA, storage: new MemoryStorage() });
   assert.deepEqual(documentOptions(settings), {
+    language: 'auto', direction: 'auto',
     numberSections: true, secNumDepth: 3, numberEquations: true, equationsWithin: 'none', theoremsWithin: 'none',
     sharedTheoremCounter: false, smartQuotes: true, qedSymbol: '\u25a1', preamble: '',
   });

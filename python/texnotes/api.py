@@ -41,7 +41,7 @@ def _crash_result(source: str, error: BaseException) -> dict:
     detail = "".join(traceback.format_exception_only(type(error), error)).strip()
     return {
         "blocks": [], "mathDefs": "", "macros": [], "environments": [], "outline": [], "labels": {},
-        "bib": [], "title": "",
+        "bib": [], "title": "", "language": "en", "dir": "ltr",
         "diagnostics": [{
             "severity": "error", "code": "engine-error",
             "message": f"The engine failed on this note ({detail}). Please report it.",

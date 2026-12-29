@@ -21,6 +21,10 @@ from __future__ import annotations
 
 import re
 
+from .lang import (
+    DIRECTION_OF, NAME_COMMANDS, hebrew_letters, language_named, letters, main_language_of, mentions_direction,
+    tag_named, to_hebrew,
+)
 from .lexer import (
     AMP, CMD, CSYM, DMATH, ENDOPT, EOF, HASH, LBRACE, LBRACK, MATH, PAR, RBRACE, RBRACK,
     STAR, SUB, SUP, TEXT, TILDE, VERB, VERBENV, WS, split_verb, split_verbatim_env, tokenize,
@@ -90,6 +94,9 @@ CONTAINER_ENVS = {
     "exampleblock": "", "displayquote": "", "leftbar": "", "shaded": "", "boxedminipage": "om",
 }
 TITLED_CONTAINERS = {"frame", "block", "alertblock", "exampleblock"}
+#: Environments that say how what is in them is written, and in which language
+#: (polyglossia also has one for every language, by its name: ``\begin{hebrew}``).
+DIRECTION_ENVS = {"otherlanguage": None, "RTL": "rtl", "LTR": "ltr"}
 
 REF_COMMANDS = {"ref", "eqref", "pageref", "autoref", "cref", "Cref", "nameref", "vref"}
 TABLE_RULES = {"hline", "toprule", "midrule", "bottomrule", "cline", "cmidrule", "hhline", "specialrule", "addlinespace"}
@@ -121,7 +128,7 @@ NOOP_COMMANDS = {
     "makeatletter": "", "makeatother": "", "frontmatter": "", "mainmatter": "",
     "backmatter": "", "sloppy": "", "fussy": "", "raggedbottom": "", "flushbottom": "",
     "protect": "", "relax": "", "nopagebreak": "o", "nolinebreak": "o", "hyphenation": "m",
-    "selectlanguage": "m", "index": "m", "glossary": "m", "nocite": "m", "vfill": "",
+    "index": "m", "glossary": "m", "nocite": "m", "vfill": "",
     "null": "", "strut": "", "leavevmode": "", "listoffigures": "", "listoftables": "",
     "printindex": "", "onehalfspacing": "", "doublespacing": "", "singlespacing": "",
     "setstretch": "m", "captionsetup": "om", "definecolor": "mmm", "DeclareGraphicsExtensions": "m",
@@ -141,6 +148,10 @@ NOOP_COMMANDS = {
     "keywords": "m", "email": "m", "address": "m", "affiliation": "m", "thanks": "m",
     "lstinputlisting": "om", "inputminted": "omm",
     "newcolumntype": "mom", 
+    # fonts and languages of polyglossia, babel and fontspec: the page has its own
+    "setotherlanguage": "om", "setotherlanguages": "om", "newfontfamily": "mom", "setsansfont": "om",
+    "setmonofont": "om", "defaultfontfeatures": "om", "babelprovide": "om", "babelfont": "omom",
+    "babeltags": "m", "hebrewfont": "", "englishfont": "", "arabicfont": "", "setTransdigits": "m",
 }
 
 _LENGTH_HINT = re.compile(r"^\s*-?\d*\.?\d+\s*(pt|em|ex|cm|mm|in|bp|pc|sp|mu|\\\w+)\s*$")
@@ -223,6 +234,160 @@ def read_args_from(tokens: list, j: int, nargs: int, default: str) -> tuple[list
     return args, j
 
 
+#: Commands whose arguments are names, keys, lengths and code, not words of the
+#: note: name -> how many arguments to pass over (with the optional ones before each).
+NOT_WORDS = {
+    "label": 1, "bibitem": 1, "usepackage": 1, "documentclass": 1, "RequirePackage": 1,
+    "includegraphics": 1, "url": 1, "nolinkurl": 1, "href": 1, "color": 1, "textcolor": 1,
+    "colorbox": 1, "fcolorbox": 2, "hspace": 1, "vspace": 1, "rule": 2, "ensuremath": 1,
+    "newtheorem": 1, "theoremstyle": 1, "numberwithin": 2, "setcounter": 2, "addtocounter": 2,
+    "stepcounter": 1, "refstepcounter": 1, "multicolumn": 2, "multirow": 2, "input": 1, "include": 1,
+    "subfile": 1, "import": 2, "newcommand": 2, "renewcommand": 2, "providecommand": 2,
+    "DeclareRobustCommand": 2, "newenvironment": 3, "renewenvironment": 3, "DeclareMathOperator": 2,
+    "DeclarePairedDelimiter": 3, "DeclarePairedDelimiterX": 4, "def": 2, "gdef": 2, "edef": 2, "xdef": 2,
+    "let": 2, "selectlanguage": 1, "foreignlanguage": 1, "setmainlanguage": 1, "setdefaultlanguage": 1,
+    "cite": 1, "citep": 1, "citet": 1, "citeauthor": 1, "citeyear": 1, "parencite": 1, "textcite": 1,
+    "autocite": 1, "footcite": 1,
+}
+NOT_WORDS.update({name: 1 for name in REF_COMMANDS})
+NOT_WORDS.update({name: spec.count("m") for name, spec in NOOP_COMMANDS.items() if "m" in spec})
+#: The same for what follows the name of an environment.
+ENV_NOT_WORDS = {name: spec.count("m") for name, spec in CONTAINER_ENVS.items() if "m" in spec}
+ENV_NOT_WORDS.update({name: 1 for name in TABULAR_ENVS})
+ENV_NOT_WORDS.update({"tabular*": 2, "tabularx": 2, "tabulary": 2, "thebibliography": 1, "otherlanguage": 1,
+                      "wrapfigure": 2, "subfigure": 1, "subtable": 1})
+
+
+def closing_braces(tokens: list) -> dict[int, int]:
+    """Where every ``{`` that is closed is closed: its index -> the index of its ``}``.
+
+    One pass over the note, however many groups are left open. Asking group
+    after group would read to the end of the note for each one that is.
+    """
+    closes: dict[int, int] = {}
+    open_at: list[int] = []
+    for index, token in enumerate(tokens):
+        kind = token[0]
+        if kind == LBRACE:
+            open_at.append(index)
+        elif kind == RBRACE and open_at:
+            closes[open_at.pop()] = index
+    return closes
+
+
+#: The name of an environment is a word or two: a longer group is not read for one.
+NAME_TOKENS = 12
+
+
+def pass_arguments(tokens: list, i: int, count: int, closes: dict[int, int], stuck: list[int]) -> int:
+    """The index after ``count`` arguments at ``tokens[i]``, and the optional ones around them.
+
+    ``closes`` is closing_braces(tokens). ``stuck[0]`` is how far the note has
+    been read for a ``]`` that was not there: nothing before it is read again.
+    """
+    n = len(tokens)
+    while True:
+        while i < n and tokens[i][0] in (WS, STAR):
+            i += 1
+        if i < n and tokens[i][0] == LBRACK and i >= stuck[0]:
+            j = i + 1  # an optional argument ends with its paragraph at the latest
+            while j < n and tokens[j][0] not in (RBRACK, PAR, EOF):
+                j += 1
+            if j < n and tokens[j][0] == RBRACK:
+                i = j + 1
+                continue
+            stuck[0] = j
+        if count <= 0 or i >= n:
+            return i
+        count -= 1
+        kind = tokens[i][0]
+        if kind == LBRACE:
+            end = closes.get(i)
+            if end is None:
+                return i + 1
+            i = end + 1
+        elif kind == CMD:
+            i += 1  # \newcommand\name{...}: the name stands without braces
+            while i < n and tokens[i][0] in (HASH, TEXT) and count:  # \def\name#1#2{...}
+                if tokens[i][0] == TEXT and not tokens[i][1].isdigit():
+                    break
+                i += 1
+        else:
+            return i
+
+
+def measure_words(tokens: list) -> tuple[int, int, int]:
+    """The letters of a note's own words: (written right to left, of them Hebrew, written left to right).
+
+    Counted on the tokens, before anything is parsed, because the language
+    has to be known first: it names the theorems as they are met. Formulas,
+    verbatim text and arguments that are names, keys or lengths are not words.
+
+    Every token is read once, also in a note that closes nothing it opens.
+    """
+    words: list[str] = []
+    n = len(tokens)
+    closes = closing_braces(tokens)
+    stuck = [0]
+
+    def name_after(j: int) -> tuple[str | None, int]:
+        """The name in the ``{...}`` at ``tokens[j]`` and the index after it; None where nothing is closed."""
+        while j < n and tokens[j][0] == WS:
+            j += 1
+        end = closes.get(j)
+        if end is None:
+            return None, j
+        return ("".join(t[1] for t in tokens[j + 1:end]) if end - j <= NAME_TOKENS else ""), end + 1
+
+    i = 0
+    closing: tuple | None = None  # (kind, text) of the token that ends the formula we are in
+    while i < n:
+        kind, text, _pos = tokens[i]
+        i += 1
+        if closing is not None:
+            if kind == PAR:
+                closing = None  # a formula that is never closed ends with its paragraph
+            elif kind == closing[0] and (closing[1] is None or text == closing[1]):
+                if kind != CMD:
+                    closing = None
+                else:
+                    raw, after = name_after(i)
+                    if raw is not None and raw.strip() == closing[2]:
+                        closing = None
+                        i = after
+            continue
+        if kind == TEXT:
+            words.append(text)
+        elif kind == MATH or kind == DMATH:
+            closing = (kind, None)
+        elif kind == CSYM:
+            if text == "\\(":
+                closing = (CSYM, "\\)")
+            elif text == "\\[":
+                closing = (CSYM, "\\]")
+        elif kind == CMD:
+            name = text[1:]
+            if name == "begin" or name == "end":
+                raw, after = name_after(i)
+                env = (raw or "").strip()
+                if name == "end" and env == "document":
+                    break
+                i = after if raw is not None else i
+                if name == "begin":
+                    base = env[:-1] if env.endswith("*") else env
+                    if base in MATH_ENVS or base in INNER_MATH_ENVS:
+                        closing = (CMD, "\\end", env)
+                    else:
+                        i = pass_arguments(tokens, i, ENV_NOT_WORDS.get(env, 0), closes, stuck)
+            else:
+                count = NOT_WORDS.get(name)
+                if count:
+                    i = pass_arguments(tokens, i, count, closes, stuck)
+    text = " ".join(words)
+    rtl, ltr, _first = letters(text)
+    return rtl, hebrew_letters(text), ltr
+
+
 def split_rows(tokens: list) -> list[tuple[list, str]]:
     """Split a multi-row math body at top-level ``\\\\``. Returns (row tokens, separator)."""
     rows: list[tuple[list, str]] = []
@@ -289,15 +454,18 @@ def _eqnarray_row(tokens: list) -> list:
 class EnumFormat:
     """How an enumerate level prints its counter: ``(a)``, ``ii.``, ``3.`` ..."""
 
-    __slots__ = ("style", "prefix", "suffix")
+    __slots__ = ("style", "prefix", "suffix", "hebrew")
 
     def __init__(self, style: str, prefix: str, suffix: str) -> None:
         self.style = style
         self.prefix = prefix
         self.suffix = suffix
+        self.hebrew = False  # in a Hebrew note the letters that count are א, ב, ג
 
     def number(self, n: int) -> str:
         style = self.style
+        if style == "hebrew" or (self.hebrew and (style == "alpha" or style == "Alpha")):
+            return to_hebrew(n, style == "Alpha")
         if style == "alpha":
             return to_alpha(n)
         if style == "Alpha":
@@ -357,7 +525,7 @@ def parse_enum_options(raw: str | None, level: int) -> tuple[EnumFormat, int]:
                 before, _, after = template.partition(marker)
                 return EnumFormat(marker_style, _strip_braces(before), _strip_braces(after)), start
         for index, ch in enumerate(template):
-            short = {"1": "decimal", "a": "alpha", "A": "Alpha", "i": "roman", "I": "Roman"}.get(ch)
+            short = {"1": "decimal", "a": "alpha", "A": "Alpha", "i": "roman", "I": "Roman", "א": "hebrew"}.get(ch)
             if short:
                 return EnumFormat(short, _strip_braces(template[:index]), _strip_braces(template[index + 1:])), start
     return EnumFormat(style, prefix, suffix), start
@@ -427,9 +595,11 @@ class Parser:
     """Parses one source text, sharing ``State`` with other parsers of the same compilation."""
 
     def __init__(self, source: str, state: State) -> None:
+        self.src = source
         self.toks = tokenize(source)
         self.i = 0
         self.st = state
+        self.groups = 0                        # open {groups} and arguments: what is said in one ends with it
         self.env_stack: list[list] = []        # [name, pos, align]
         self.strict = 0                        # open theorems, proofs, lists, tables, floats
         self.user_env_stack: list[tuple[str, str]] = []  # (name, end code)
@@ -446,6 +616,7 @@ class Parser:
         self.qedhere = False
         self.expansion_warned = False
         self.mismatched_end = False
+        self.class_language: tuple[str, str] | None = None  # a language among the options of the class
 
     # ── entry points ──────────────────────────────────────────────────────
 
@@ -582,6 +753,22 @@ class Parser:
         self.i = end + 1
         return raw
 
+    def in_group(self, stop: int) -> list:
+        """The inline content of a group or of an argument, read to its end.
+
+        The language that is chosen inside ends with it, as in LaTeX: a
+        ``\\selectlanguage`` in a footnote is the footnote's.
+        """
+        st = self.st
+        language = st.language
+        self.depth += 1
+        self.groups += 1
+        nodes = self.parse_inline(stop)
+        self.groups -= 1
+        self.depth -= 1
+        st.language = language
+        return nodes
+
     def read_optional_inline(self) -> list | None:
         """Parse an optional argument as inline content."""
         start, end = self.find_optional_end()
@@ -593,9 +780,7 @@ class Parser:
         if self.depth >= MAX_DEPTH:
             nodes = self.skip_deep_group(toks[start][2], False)
         else:
-            self.depth += 1
-            nodes = self.parse_inline(0)
-            self.depth -= 1
+            nodes = self.in_group(0)
         while toks[self.i][0] not in (ENDOPT, EOF):
             self.i += 1  # the content stopped early (e.g. at a stray \item)
         if toks[self.i][0] == ENDOPT:
@@ -614,10 +799,8 @@ class Parser:
             self.i += 1
             if self.depth >= MAX_DEPTH:
                 return self.skip_deep_group(pos, closed)
-            self.depth += 1
             # An unclosed argument ends with its paragraph instead of the note.
-            nodes = self.parse_inline(S_RBRACE if closed else S_PAR | S_RBRACE)
-            self.depth -= 1
+            nodes = self.in_group(S_RBRACE if closed else S_PAR | S_RBRACE)
             if closed and toks[self.i][0] == RBRACE:
                 self.i += 1
             return nodes
@@ -766,6 +949,7 @@ class Parser:
                         self.i = self.peek_group_raw(self.i + 1)[1]
                         blocks.clear()  # everything before is preamble
                         st.has_document_env = True
+                        st.main_language = None
                         continue
                     if env_name == "math":
                         node = self.parse_paragraph(stop)
@@ -790,6 +974,19 @@ class Parser:
                 node = self.parse_paragraph(stop)
 
             if node is not None:
+                if st.main_language is None and not self.env_stack:
+                    st.main_language = st.language  # the text begins: this is what the note is written in
+                if node.kind == "splice":
+                    # A part in a language of its own is not a block: its blocks are, and the
+                    # first of them comes after a heading as any other paragraph does.
+                    inner = node.children
+                    if inner and blocks and inner[0].kind == "para":
+                        if blocks[-1].kind == "heading":
+                            inner[0].a["noindent"] = True
+                        elif blocks[-1].kind == "dmath" and not had_par:
+                            inner[0].a["cont"] = True  # and after a formula it goes on with the sentence
+                    blocks.extend(inner)
+                    continue
                 node.end = toks[self.i][2]
                 if node.kind == "para" and blocks:
                     previous = blocks[-1].kind
@@ -797,6 +994,8 @@ class Parser:
                         node.a["cont"] = True  # the sentence goes on after its formula
                     elif previous == "heading":
                         node.a["noindent"] = True  # as LaTeX does after a heading
+                if st.forced_dir is not None:
+                    node.a["fdir"] = st.forced_dir
                 blocks.append(node)
             elif self.i == before and self.expansions == expansions:
                 self.i += 1  # nothing was consumed: never loop on the same token
@@ -956,9 +1155,7 @@ class Parser:
             if self.depth >= MAX_DEPTH:
                 self.skip_deep_group(pos)
                 return True
-            self.depth += 1
-            out.extend(self.parse_inline(S_RBRACE))
-            self.depth -= 1
+            out.extend(self.in_group(S_RBRACE))
             if toks[self.i][0] == RBRACE:
                 self.i += 1
             return True
@@ -1110,7 +1307,10 @@ class Parser:
                 return False
             node = self.parse_environment()
             if node is not None:
-                out.append(node)
+                if node.kind == "splice":
+                    out.extend(node.children)
+                else:
+                    out.append(node)
             return True
         handler = INLINE_COMMANDS.get(name)
         if handler is not None:
@@ -1144,11 +1344,14 @@ class Parser:
             if not spec:
                 self.skip_ws()
             return True
+        return self.unknown_command(out, name, pos)
+
+    def unknown_command(self, out: list, name: str, pos: int, hint: str | None = None) -> bool:
         self.i += 1
         # After a formula that was never closed, its commands are read as text:
         # the unclosed delimiter is the problem to report, not each of them.
         if not self.math_broken:
-            st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1)
+            self.st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1, hint=hint)
         out.append(Node("unknown", None, pos, text="\\" + name))
         return True
 
@@ -1474,18 +1677,23 @@ class Parser:
             return None
 
         saved_ref = st.current_ref
+        # A language or a direction that is chosen inside an environment ends with it.
+        saved_language, saved_dir = st.language, st.forced_dir
         self.env_stack.append([name, pos, None])
         self.depth += 1
         theorem = st.theorems.get(name)
         if theorem is None and base not in PROOF_LIKE and name not in LIST_KINDS and name not in TABULAR_ENVS \
                 and name not in FLOAT_ENVS and name != "thebibliography":
-            node = self.env_container(name, pos, base)
+            if base in DIRECTION_ENVS or (base not in CONTAINER_ENVS and language_named(base) is not None):
+                node = self.env_language(name, pos, base)
+            else:
+                node = self.env_container(name, pos, base)
         else:
             self.strict += 1
             if theorem is not None:
                 node = self.env_theorem(name, pos, theorem)
             elif base in PROOF_LIKE:
-                node = self.env_proof(name, pos, PROOF_LIKE[base])
+                node = self.env_proof(name, pos, base)
             elif name in LIST_KINDS:
                 node = self.env_list(name, pos)
             elif name in TABULAR_ENVS:
@@ -1497,6 +1705,7 @@ class Parser:
             self.strict -= 1
         self.depth -= 1
         st.current_ref = saved_ref
+        st.language, st.forced_dir = saved_language, saved_dir
         return node
 
     def finish_env(self, name: str, pos: int) -> str | None:
@@ -1524,27 +1733,53 @@ class Parser:
         title = None
         if base in TITLED_CONTAINERS and self.toks[self.i][0] == LBRACE:
             title = self.read_inline_arg()
+        heading = st.name("abstract") if base == "abstract" else None
         children = self.parse_blocks(0)
         align = self.finish_env(name, pos)
-        return Node("env", children, pos, name=base, title=title, align=align, known=spec is not None)
+        return Node("env", children, pos, name=base, title=title, align=align, known=spec is not None,
+                    heading=heading)
+
+    def env_language(self, name: str, pos: int, base: str) -> Node:
+        """A part of the note that says which language it is in, or which way it is written.
+
+        ``otherlanguage`` of babel, an environment of polyglossia named after
+        its language, ``RTL`` and ``LTR`` of bidi. It is not a block itself:
+        the blocks in it are the note's, each written the way the part says.
+        """
+        st = self.st
+        if base == "otherlanguage":
+            named = language_named(self.read_raw_arg())
+        elif base in DIRECTION_ENVS:
+            named = (st.language, DIRECTION_ENVS[base])
+        else:
+            self.read_optional_raw()  # \begin{hebrew}[numerals=hebrew]
+            named = language_named(base)
+        if named is not None:
+            st.language, st.forced_dir = named
+            st.bidi = st.bidi or named[1] == "rtl" or base in ("RTL", "LTR")
+        children = self.parse_blocks(0)
+        self.finish_env(name, pos)
+        return Node("splice", children, pos)
 
     def env_theorem(self, name: str, pos: int, spec: Theorem) -> Node:
         st = self.st
         note = self.read_optional_inline()
         number = st.step(spec.counter) if spec.numbered else ""
         ident = f"{spec.counter}-{anchor_slug(number)}" if number else st.anonymous_id("thm")
-        st.current_ref = {"kind": "theorem", "num": number, "id": ident, "title": spec.title}
-        outline_title = f"{spec.title} {number}".strip()
+        title = st.theorem_title(spec)
+        st.current_ref = {"kind": "theorem", "num": number, "id": ident, "title": title}
+        outline_title = f"{title} {number}".strip()
         if note:
             outline_title += f" ({plain_text(note)})"
         st.outline.append({"level": 9, "kind": "theorem", "title": outline_title, "number": number,
                            "id": ident, "pos": pos, "line": st.lines.line(pos)})
         children = self.parse_blocks(0)
         self.finish_env(name, pos)
-        return Node("theorem", children, pos, title=spec.title, number=number, note=note,
+        return Node("theorem", children, pos, title=title, number=number, note=note,
                     style=spec.style, id=ident, env=name)
 
-    def env_proof(self, name: str, pos: int, heading: str) -> Node:
+    def env_proof(self, name: str, pos: int, base: str) -> Node:
+        heading = self.st.name(base)
         title = self.read_optional_inline()
         outer_qedhere = self.qedhere
         self.qedhere = False
@@ -1562,6 +1797,8 @@ class Parser:
         level = self.list_levels[kind]
         self.list_levels[kind] += 1
         fmt, start = parse_enum_options(options, level) if kind == "ol" else (None, 1)
+        if fmt is not None and st.language == "he":
+            fmt.hebrew = True
         counter = start - 1
         items: list[Node] = []
         warned = False
@@ -1634,7 +1871,7 @@ class Parser:
             if self.i == before and self.expansions == expansions:
                 self.i += 1
         self.finish_env(name, pos)
-        return Node("bibliography", items, pos)
+        return Node("bibliography", items, pos, heading=st.name("references"))
 
     def env_float(self, name: str, pos: int) -> Node:
         base = name.rstrip("*")
@@ -1806,7 +2043,7 @@ class Parser:
         self.eat_star()
         key = self.read_raw_arg().strip()
         self.st.ref_uses.append((key, pos, self.toks[self.i][2]))
-        out.append(Node("ref", None, pos, key=key, style=name))
+        out.append(Node("ref", None, pos, key=key, style=name, lang=self.st.language))
         return True
 
     def h_cite(self, out, stop, name, pos) -> bool:
@@ -1825,6 +2062,7 @@ class Parser:
         self.read_optional_raw()
         children = self.read_inline_arg()
         self.st.footnotes.append(children)
+        self.st.footnote_dirs.append(self.st.forced_dir)
         out.append(Node("fnref", None, pos, n=len(self.st.footnotes)))
         return True
 
@@ -1889,9 +2127,124 @@ class Parser:
         return True
 
     def h_today(self, out, stop, name, pos) -> bool:
+        st = self.st
         self.i += 1
         self.skip_ws()
-        out.append(self.st.opts.today)
+        text = st.today()
+        if st.opts.today is None and DIRECTION_OF[st.language] == "rtl":
+            # "1 באפריל 2030" is one thing written from the right, wherever it stands: in a
+            # sentence written from the left its year would come to stand before its month.
+            out.append(Node("bdi", [text], pos, dir="rtl", lang=None))
+        else:
+            out.append(text)
+        return True
+
+    def h_name(self, out, stop, name, pos) -> bool:
+        """``\\proofname``, ``\\figurename``...: what the thing is called in the language of the note."""
+        self.i += 1
+        self.skip_ws()
+        out.append(self.st.name(NAME_COMMANDS[name]))
+        return True
+
+    # languages and directions ---------------------------------------------
+
+    def h_selectlanguage(self, out, stop, name, pos) -> bool:
+        st = self.st
+        self.i += 1
+        named = language_named(self.read_raw_arg())
+        if named is None:
+            return True
+        # In a group or in an argument it is the language of that, and not of the note.
+        first = st.main_language is None and not self.env_stack and not self.groups
+        if first and all(type(part) is str and not part.strip() for part in out):
+            st.declare_language(*named)  # before the first word: it is the language of the note
+        else:
+            if first:
+                st.main_language = st.language  # the note began in another: from here on it is in this one
+            st.language = named[0]
+            st.bidi = st.bidi or named[1] == "rtl"
+        return True
+
+    def h_mainlanguage(self, out, stop, name, pos) -> bool:
+        """``\\setmainlanguage{hebrew}`` and ``\\setdefaultlanguage{hebrew}`` of polyglossia."""
+        self.i += 1
+        self.read_optional_raw()
+        named = language_named(self.read_raw_arg())
+        if named is not None:
+            self.st.declare_language(*named)
+        return True
+
+    def h_setdirection(self, out, stop, name, pos) -> bool:
+        """``\\setRTL`` and ``\\setLTR`` of bidi, ``\\sethebrew`` and ``\\unsethebrew`` of babel:
+        from here on, and until the environment ends, blocks are written that way."""
+        st = self.st
+        self.i += 1
+        self.skip_ws()
+        st.bidi = True
+        st.forced_dir = "rtl" if name in ("setRTL", "setRL", "sethebrew") else "ltr"
+        if name == "sethebrew":
+            st.language = "he"
+        elif name == "unsethebrew":
+            st.language = "en"
+        return True
+
+    def h_direction(self, out, stop, name, pos) -> bool:
+        """Words written the other way inside a sentence: ``\\L{...}`` and ``\\R{...}`` of babel,
+        ``\\LR``, ``\\RL``, ``\\LRE`` and ``\\RLE`` of bidi."""
+        st = self.st
+        toks = self.toks
+        if not self.directed() or toks[self.i + 1][0] != LBRACE or (name == "L" and toks[self.i + 2][0] == RBRACE):
+            # A note that has no direction to speak of has none of these: \L is the
+            # letter Ł there, and the others are as unknown as LaTeX finds them.
+            if name != "L":
+                side = "left" if name in ("LR", "LRE") else "right"
+                hint = (f"\\{name}{{...}} writes words from the {side} in a note that holds text written from the right, "
+                        "names a language that is, or loads the package bidi.")
+                if name == "R":
+                    hint += " For the real numbers, define it: \\newcommand{\\R}{\\mathbb{R}}"
+                return self.unknown_command(out, name, pos, hint)
+            self.i += 1
+            self.skip_ws()
+            out.append(TEXT_SYMBOLS[name])
+            return True
+        st.bidi = True  # from here on there is something written against the rest
+        self.i += 1
+        direction = "ltr" if name in ("L", "LR", "LRE") else "rtl"
+        out.append(Node("bdi", self.read_inline_arg(), pos, dir=direction, lang=None))
+        return True
+
+    def directed(self) -> bool:
+        """Whether the note has to do with a direction: ``\\R{...}`` and its like are commands in one.
+
+        A note has if it holds a letter written from the right, is set to
+        such a language or direction, or names one, or anything of the
+        package bidi, wherever in it: what is said further down counts as well.
+        """
+        st = self.st
+        if st.bidi:
+            return True
+        if st.direction_signs is None:
+            st.direction_signs = (st.opts.direction == "rtl" or mentions_direction(self.src)
+                                  or mentions_direction(st.opts.preamble))
+        return st.direction_signs
+
+    def h_foreign(self, out, stop, name, pos) -> bool:
+        """``\\foreignlanguage{hebrew}{...}``, ``\\texthebrew{...}``, ``\\textenglish{...}``: words of another language."""
+        st = self.st
+        self.i += 1
+        self.read_optional_raw()
+        called = self.read_raw_arg() if name == "foreignlanguage" else name[4:]
+        named = language_named(called)
+        saved = st.language
+        if named is not None:
+            st.language = named[0]
+            st.bidi = st.bidi or named[1] == "rtl"
+        children = self.read_inline_arg()
+        st.language = saved
+        if named is None:
+            out.extend(children)
+        else:
+            out.append(Node("bdi", children, pos, dir=named[1], lang=tag_named(called)))
         return True
 
     def h_ensuremath(self, out, stop, name, pos) -> bool:
@@ -1966,7 +2319,9 @@ class Parser:
             nargs = 0
             st.diag("error", "bad-definition", "the number of arguments must be a digit from 1 to 9", pos, end)
         cname = target[1:]
-        if name == "providecommand" and (cname in st.macros or cname in INLINE_COMMANDS or cname in TEXT_SYMBOLS):
+        if name == "providecommand" and (cname in st.macros or cname in TEXT_SYMBOLS or (
+                # \R{...} and its like are there to be kept only where they are commands at all
+                cname in INLINE_COMMANDS and (INLINE_COMMANDS[cname] is not Parser.h_direction or self.directed()))):
             return True
         st.define_macro(cname, nargs, default, body)
         return True
@@ -2123,12 +2478,19 @@ class Parser:
 
     def h_usepackage(self, out, stop, name, pos) -> bool:
         self.i += 1
-        self.read_optional_raw()
+        options = self.read_optional_raw() or ""
         names = [p.strip() for p in self.read_raw_arg().split(",") if p.strip()]
         if name == "documentclass":
             self.st.document_class = names[0] if names else None
+            self.class_language = main_language_of(options)  # babel reads the options of the class too
         else:
             self.st.packages.extend(names)
+            if "bidi" in names:
+                self.st.bidi = True  # \LR{...} and \RL{...} are its commands, whatever the note is written in
+            if "babel" in names:
+                named = main_language_of(options) or self.class_language
+                if named is not None:
+                    self.st.declare_language(*named)
         return True
 
     # ── block command handlers ────────────────────────────────────────────
@@ -2159,7 +2521,7 @@ class Parser:
 
     def b_toc(self, name: str, pos: int) -> Node:
         self.i += 1
-        return Node("toc", None, pos)
+        return Node("toc", None, pos, heading=self.st.name("contents"))
 
     def b_caption(self, name: str, pos: int) -> Node:
         st = self.st
@@ -2171,7 +2533,7 @@ class Parser:
         if self.float_stack and not self.float_stack[-1]["sub"]:
             info = self.float_stack[-1]
             number = st.step(info["kind"])
-            title = "Table" if info["kind"] == "table" else "Figure"
+            title = st.name(info["kind"])
             info["id"] = info["id"] or f"{info['kind'][:3]}-{anchor_slug(number)}"
             st.current_ref = {"kind": info["kind"], "num": number, "id": info["id"], "title": title}
             label = f"{title} {number}"
@@ -2254,12 +2616,23 @@ for _name in ("input", "include", "subfile", "import"):
     INLINE_COMMANDS[_name] = Parser.h_input
 for _name in ("todo", "fixme"):
     INLINE_COMMANDS[_name] = Parser.h_todo
+for _name in NAME_COMMANDS:
+    INLINE_COMMANDS[_name] = Parser.h_name
+for _name in ("setmainlanguage", "setdefaultlanguage"):
+    INLINE_COMMANDS[_name] = Parser.h_mainlanguage
+for _name in ("setRTL", "setLTR", "setRL", "setLR", "sethebrew", "unsethebrew"):
+    INLINE_COMMANDS[_name] = Parser.h_setdirection
+for _name in ("L", "R", "LR", "RL", "LRE", "RLE"):
+    INLINE_COMMANDS[_name] = Parser.h_direction
+for _name in ("foreignlanguage", "texthebrew", "textenglish", "textarabic"):
+    INLINE_COMMANDS[_name] = Parser.h_foreign
 INLINE_COMMANDS.update({
     "label": Parser.h_label, "footnote": Parser.h_footnote, "includegraphics": Parser.h_includegraphics,
     "today": Parser.h_today, "ensuremath": Parser.h_ensuremath, "and": Parser.h_and,
     "let": Parser.h_let, "DeclareMathOperator": Parser.h_math_operator, "newtheorem": Parser.h_newtheorem,
     "DeclarePairedDelimiter": Parser.h_paired_delimiter, "DeclarePairedDelimiterX": Parser.h_paired_delimiter,
     "theoremstyle": Parser.h_theoremstyle, "numberwithin": Parser.h_numberwithin,
+    "selectlanguage": Parser.h_selectlanguage,
 })
 
 BLOCK_COMMANDS: dict = {name: Parser.b_section for name in SECTION_LEVELS}

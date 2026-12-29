@@ -18,8 +18,9 @@ class ApiTest(unittest.TestCase):
 
     def test_result_shape(self):
         result = compile_tex(SAMPLE)
-        self.assertEqual(sorted(result), ["bib", "blocks", "diagnostics", "environments", "labels", "macros",
-                                          "mathDefs", "outline", "stats", "title"])
+        self.assertEqual(sorted(result), ["bib", "blocks", "diagnostics", "dir", "environments", "labels",
+                                          "language", "macros", "mathDefs", "outline", "stats", "title"])
+        self.assertEqual((result["language"], result["dir"]), ("en", "ltr"))
         self.assertEqual(sorted(result["blocks"][0]), ["from", "html", "kind", "line", "to"])
         self.assertEqual(sorted(result["stats"]), ["blocks", "chars", "formulas", "lines", "ms", "words"])
         self.assertEqual(result["stats"]["lines"], SAMPLE.count("\n") + 1)
