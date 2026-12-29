@@ -4,8 +4,10 @@
  * { key, type, default, label, description, category, section, ... }
  *   type 'boolean' | 'number' (min, max, step, unit, integer) | 'select' (options)
  *        | 'string' | 'text' (multi-line; `language` for the editor) | 'color'
+ *        | 'object' (a table of "key": value pairs, edited as JSON)
  */
 
+import { DEFAULT_SHORTCUTS } from '../editor/shortcut-defaults.js';
 import { DEFAULT_PYODIDE_URL } from '../engine/client.js';
 
 const choice = (value, label) => ({ value, label });
@@ -93,6 +95,14 @@ export const SCHEMA = [
   {
     key: 'editor.continueLists', type: 'boolean', default: true,
     label: 'Continue lists', description: 'Enter at the end of an \\item starts the next one. Enter again, on the item it started, ends the list.', category: 'Editor', section: 'Environments',
+  },
+  {
+    key: 'editor.mathShortcuts', type: 'boolean', default: true,
+    label: 'Math shortcuts', description: 'In a formula, turn -> into \\to, <= into \\le, // into a fraction, and so on, as they are typed. Backspace right afterwards gives back what you typed.', category: 'Editor', section: 'Math shortcuts',
+  },
+  {
+    key: 'editor.mathShortcutTable', type: 'object', default: DEFAULT_SHORTCUTS,
+    label: 'Shortcut table', description: 'What is typed, and what it becomes. ${1} and ${2} mark where the cursor goes first and after Tab. A trigger is 2 to 8 characters without spaces, braces, backslashes, $ or %; one that starts with a letter fires only as a word of its own.', category: 'Editor', section: 'Math shortcuts',
   },
 
   /* ── Preview ────────────────────────────────────────────── */

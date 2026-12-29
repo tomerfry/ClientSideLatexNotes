@@ -22,6 +22,7 @@ import { h } from '../core/dom.js';
 import { environmentReflexes } from './environments.js';
 import { latexFolding, latexIndent, latexLanguage } from './latex-language.js';
 import { latexPairs } from './pairs.js';
+import { mathShortcuts } from './shortcuts.js';
 import { templates } from './snippets.js';
 import { editorTheme } from './theme.js';
 
@@ -56,6 +57,10 @@ const COMBINED = [
       rename: get('editor.renameEnvironments'),
       indent: get('editor.indentEnvironments'),
     }),
+  },
+  {
+    keys: ['editor.mathShortcuts', 'editor.mathShortcutTable'],
+    build: (get) => (get('editor.mathShortcuts') ? mathShortcuts(get('editor.mathShortcutTable')) : []),
   },
 ];
 
