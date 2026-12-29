@@ -135,6 +135,10 @@ const settled = () => until(
   () => lemma((app) => !app.compiler.stale && !app.preview.busy && app.compiler.shown !== null),
   Boolean, 'the preview to catch up',
 );
+const replaceText = (text) => page.evaluate((next) => {
+  const { view } = globalThis.lemma.editor;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+}, text);
 let shot = 0;
 const picture = async (name) => {
   if (!args.shots) return;
@@ -203,6 +207,43 @@ try {
     assert.match(await lemma((app) => app.editor.text), /and \\\(x\\\) too\.$/);
   });
 
+  await step('a problem in a heading is reported once, though the contents quote the heading', async () => {
+    const kept = await lemma((app) => app.editor.text);
+    await replaceText('Some words first.\n\n\\tableofcontents\n\\section{Limits of $\\frac{1}$}\nText $x$.\n');
+    await until(() => note.locator('.tex-failed').count(), (count) => count === 2, 'the heading and its copy to be shown as broken');
+    await settled();
+    assert.equal(await page.locator('.cm-lintRange').count(), 1);
+    assert.match(await status('problems'), /^\s*1\s*$/);
+    const marked = await lemma((app) => {
+      const range = document.querySelector('.cm-lintRange');
+      return app.editor.view.state.doc.lineAt(app.editor.view.posAtDOM(range)).text;
+    });
+    assert.equal(marked, '\\section{Limits of $\\frac{1}$}');
+    await replaceText(kept);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
+  });
+
+  await step('a definition that multiplies its argument stalls neither the engine nor the page', async () => {
+    const kept = await lemma((app) => app.editor.text);
+    const started = Date.now();
+    await replaceText([
+      '\\newcommand{\\a}[1]{\\a{#1#1}}',
+      'In the text: \\a{xx}', '',
+      'In a formula: $\\a{xx}$, and defined in one: $\\def\\b#1{\\b{#1#1}}\\b{yy}$.', '',
+      'Still here: $1 + 1 = 2$.', '',
+    ].join('\n'));
+    await note.getByText('Still here').waitFor({ timeout: STEP_TIMEOUT });
+    await until(() => note.locator('.tex-failed').count(), (count) => count === 2, 'both formulas to be given up on');
+    await settled();
+    assert.ok(Date.now() - started < 10_000, `it took ${Date.now() - started} ms`);
+    assert.equal(await note.locator('.katex').count(), 1, 'the formula after them is typeset');
+    assert.match(await status('problems'), /^\s*3\s*$/);       // once by the engine, twice by the math renderer
+    const messages = await page.locator('.cm-lintRange').count();
+    assert.ok(messages >= 3, `three places are marked (${messages})`);
+    await replaceText(kept);
+    await until(() => status('problems'), (text) => /No problems/.test(text), 'the problems to clear');
+  });
+
   await step('a double click in the preview leads to the source', async () => {
     await note.locator('.sec', { hasText: 'Structure' }).dblclick();
     const line = await until(
@@ -262,6 +303,36 @@ try {
     assert.ok(stacked, 'the preview sits below the editor');
     await picture('narrow');
     await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  await step('an engine that does not answer is stopped, and starts again when asked', async () => {
+    await settled();
+    await lemma((app) => { app.engine.timeout = 250; });
+    // Two megabytes of words keep Python busy for seconds.
+    const outcome = await page.evaluate(() => globalThis.lemma.engine.call('compile_note', ['word '.repeat(400000), '{}']).then(
+      () => 'answered', (error) => error.message,
+    ));
+    assert.match(outcome, /still busy with one request after 250 ms, so it was stopped/);
+    await page.getByText('The engine stopped working').waitFor({ timeout: STEP_TIMEOUT });
+    assert.match(await status('engine'), /Engine stopped/);
+    assert.match(await page.locator('.preview-notice').innerText(), /still busy with one request/);
+    // the editor is unaffected
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' Meanwhile.');
+    assert.match(await lemma((app) => app.editor.text), /Meanwhile\.$/);
+    await lemma((app) => { app.engine.timeout = app.settings.get('engine.timeout') * 1000; });
+    await page.getByRole('button', { name: 'Restart it' }).click();
+    await engineReady();
+    await note.getByText('Meanwhile.').waitFor({ timeout: STEP_TIMEOUT });
+    await until(() => page.locator('.preview-notice').isVisible(), (visible) => !visible, 'the notice to go away');
+    // put the note back as it was, for the steps that follow
+    await page.evaluate(() => {
+      const { view } = globalThis.lemma.editor;
+      const length = view.state.doc.length;
+      view.dispatch({ changes: { from: length - ' Meanwhile.'.length, to: length } });
+    });
+    await settled();
   });
 
   await step('the engine recovers when its runtime cannot be fetched', async () => {
