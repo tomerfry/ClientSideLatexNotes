@@ -439,6 +439,8 @@ class Parser:
         self.regions: list[int] = []           # open expansions, as "tokens left after it"
         self.runaway_pos = -1
         self.noindent = False
+        self.math_broken = False
+        self.reported_braces: set[int] = set()
         self.qedhere = False
         self.expansion_warned = False
         self.mismatched_end = False
@@ -776,8 +778,12 @@ class Parser:
 
             if node is not None:
                 node.end = toks[self.i][2]
-                if node.kind == "para" and blocks and not had_par and blocks[-1].kind == "dmath":
-                    node.a["cont"] = True
+                if node.kind == "para" and blocks:
+                    previous = blocks[-1].kind
+                    if previous == "dmath" and not had_par:
+                        node.a["cont"] = True  # the sentence goes on after its formula
+                    elif previous == "heading":
+                        node.a["noindent"] = True  # as LaTeX does after a heading
                 blocks.append(node)
             elif self.i == before and self.expansions == expansions:
                 self.i += 1  # nothing was consumed: never loop on the same token
@@ -827,6 +833,7 @@ class Parser:
     def parse_paragraph(self, stop: int) -> Node | None:
         start = self.toks[self.i][2]
         self.noindent = False
+        self.math_broken = False
         nodes = self.parse_inline((stop & (S_RBRACE | S_ITEM | S_CELL)) | S_PAR | S_BLOCK)
         lo, hi = 0, len(nodes)
         while lo < hi and nodes[lo] == " ":
@@ -904,6 +911,7 @@ class Parser:
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '$' is never closed", pos, pos + 1,
                              hint="Close the formula with another $, or write \\$ for a dollar sign.")
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="$"))
                 self.i += 1
                 return True
@@ -927,7 +935,8 @@ class Parser:
             return self.inline_csym(out, stop, text, pos)
         if kind == LBRACE:
             if self.find_group_end(self.i) < 0:
-                self.st.diag("error", "unclosed-group", "'{' is never closed", pos, pos + 1)
+                if not self.math_broken:  # else it is the unclosed formula's brace
+                    self.st.diag("error", "unclosed-group", "'{' is never closed", pos, pos + 1)
                 self.i += 1
                 return True
             self.i += 1
@@ -1000,6 +1009,7 @@ class Parser:
             end = self.scan_math(self.i + 1, CSYM, "\\)")
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '\\(' is never closed with '\\)'", pos, pos + 2)
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="\\("))
                 self.i += 1
                 return True
@@ -1011,6 +1021,7 @@ class Parser:
             end = self.scan_math(self.i + 1, CSYM, "\\]")
             if end < 0:
                 self.st.diag("error", "unclosed-math", "this '\\[' is never closed with '\\]'", pos, pos + 2)
+                self.math_broken = True
                 out.append(Node("error", None, pos, text="\\["))
                 self.i += 1
                 return True
@@ -1121,7 +1132,10 @@ class Parser:
                 self.skip_ws()
             return True
         self.i += 1
-        st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1)
+        # After a formula that was never closed, its commands are read as text:
+        # the unclosed delimiter is the problem to report, not each of them.
+        if not self.math_broken:
+            st.diag("warning", "unknown-command", f"unknown command \\{name}", pos, pos + len(name) + 1)
         out.append(Node("unknown", None, pos, text="\\" + name))
         return True
 
@@ -1134,6 +1148,7 @@ class Parser:
         unclosed delimiter never swallows more than its own paragraph.
         """
         toks = self.toks
+        start = i
         depth = 0
         while True:
             kind, text, pos = toks[i]
@@ -1145,20 +1160,62 @@ class Parser:
                 depth -= 1
                 if depth < 0:
                     return -1
-            elif kind == PAR or kind == EOF or kind == ENDOPT:
-                return -1
+            elif kind == PAR or kind == EOF or kind == ENDOPT or self.ends_open_env(kind, text, i):
+                return self.scan_math_unbalanced(start, close_kind, close_text) if depth else -1
             elif kind == DMATH and close_kind == MATH and depth == 0:
-                # "$a$$b$": the "$$" is this formula's end plus the next one's start
-                second = pos + 1 if toks[i + 1][2] > pos else pos
-                toks[i:i + 1] = [(MATH, "$", pos), (MATH, "$", second)]
+                self.split_double_dollar(i)
                 return i
-            elif kind == CMD and text == "\\end" and self.env_stack:
-                raw, _after = self.peek_group_raw(i + 1)
-                name = (raw or "").strip()
-                for entry in self.env_stack:
-                    if entry[0] == name:
-                        return -1
             i += 1
+
+    def scan_math_unbalanced(self, i: int, close_kind: int, close_text: str | None) -> int:
+        """Close a formula that has a ``{`` left open, at its first closing delimiter.
+
+        Losing a brace while editing then costs that one formula instead of
+        every formula after it in the paragraph. The brace is reported here;
+        how the formula reads without it is the math renderer's business.
+        """
+        toks = self.toks
+        opened: list[int] = []
+        while True:
+            kind, text, pos = toks[i]
+            if kind == close_kind and (close_text is None or text == close_text):
+                break
+            if kind == DMATH and close_kind == MATH:
+                self.split_double_dollar(i)
+                break
+            if kind == LBRACE:
+                opened.append(pos)
+            elif kind == RBRACE:
+                if not opened:
+                    return -1
+                opened.pop()
+            elif kind == PAR or kind == EOF or kind == ENDOPT or self.ends_open_env(kind, text, i):
+                return -1
+            i += 1
+        if opened and opened[0] not in self.reported_braces:
+            # the same formula can be scanned more than once
+            self.reported_braces.add(opened[0])
+            self.st.diag("error", "math-brace", "this '{' is never closed in its formula", opened[0], opened[0] + 1,
+                         hint="Add the missing }.")
+        return i
+
+    def split_double_dollar(self, i: int) -> None:
+        """``$a$$b$``: the ``$$`` is one formula's end and the next one's start."""
+        toks = self.toks
+        pos = toks[i][2]
+        second = pos + 1 if toks[i + 1][2] > pos else pos
+        toks[i:i + 1] = [(MATH, "$", pos), (MATH, "$", second)]
+
+    def ends_open_env(self, kind: int, text: str, i: int) -> bool:
+        """Whether the token at ``i`` is the ``\\end`` of an environment being read."""
+        if kind != CMD or text != "\\end" or not self.env_stack:
+            return False
+        raw, _after = self.peek_group_raw(i + 1)
+        name = (raw or "").strip()
+        for entry in self.env_stack:
+            if entry[0] == name:
+                return True
+        return False
 
     def collect_math(self, tokens: list) -> tuple[list, list, tuple | None, bool]:
         """Read a formula's tokens: (parts, labels, tag, nonumber).

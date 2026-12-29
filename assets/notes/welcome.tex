@@ -1,0 +1,71 @@
+\title{Welcome to Lemma}
+\author{Live \LaTeX{} notes}
+\date{}
+\maketitle
+
+Everything you type on the left is compiled by a Python engine running in this
+browser tab and typeset on the right while you type. Nothing is uploaded.
+
+\section{Mathematics}
+
+Formulas go between dollar signs, like $e^{i\pi} + 1 = 0$, or on a line of their own:
+\[
+  \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.
+\]
+Numbered equations can be referred to: by \eqref{eq:basel} the reciprocal squares
+have a finite sum.
+\begin{equation}\label{eq:basel}
+  \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}
+\end{equation}
+Several lines are aligned at the \verb|&| signs:
+\begin{align}
+  (a+b)^2 &= a^2 + 2ab + b^2, \\
+  (a+b)(a-b) &= a^2 - b^2.
+\end{align}
+
+\section{Theorems and proofs}
+
+\newcommand{\N}{\mathbb{N}}
+
+\begin{definition}
+A number $p \in \N$ with $p > 1$ is \emph{prime} if its only divisors are $1$ and $p$.
+\end{definition}
+
+\begin{theorem}[Euclid]\label{thm:euclid}
+There are infinitely many primes.
+\end{theorem}
+
+\begin{proof}
+Suppose $p_1, \dots, p_k$ were all of them and let $N = p_1 p_2 \cdots p_k + 1$.
+No $p_i$ divides $N$, yet some prime does: a contradiction.
+\end{proof}
+
+Commands of your own work as well. This note defines \verb|\N| just above
+Theorem~\ref{thm:euclid}, so $\N = \{1, 2, 3, \dots\}$ is typeset the way you chose.
+
+\section{Structure}
+
+\begin{itemize}
+  \item Lists, \textbf{bold}, \emph{emphasis} and \texttt{monospace}.
+  \item Tables, with the rules of the \texttt{booktabs} package:
+\end{itemize}
+
+\begin{center}
+\begin{tabular}{lcc}
+  \toprule
+  Function & Derivative & Antiderivative \\
+  \midrule
+  $\sin x$ & $\cos x$ & $-\cos x$ \\
+  $e^x$ & $e^x$ & $e^x$ \\
+  $x^n$ & $n x^{n-1}$ & $\dfrac{x^{n+1}}{n+1}$ \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section{Finding your way}
+
+\begin{enumerate}
+  \item Double-click anything in the preview to jump to its source.
+  \item A mistake is underlined where it is made. Hover it to read what is wrong.
+  \item Try it: delete a closing brace somewhere above and watch.
+\end{enumerate}

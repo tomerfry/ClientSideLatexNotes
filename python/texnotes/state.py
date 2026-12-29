@@ -49,7 +49,7 @@ class Options:
         self.theorems_within = "section" if raw.get("theoremsWithin") == "section" else "none"
         self.shared_theorem_counter = bool(raw.get("sharedTheoremCounter", False))
         self.smart_quotes = bool(raw.get("smartQuotes", True))
-        self.qed_symbol = str(raw.get("qedSymbol", "∎"))
+        self.qed_symbol = str(raw.get("qedSymbol", "□"))
         self.today = str(raw.get("today") or _today())
         self.preamble = str(raw.get("preamble") or "")
 

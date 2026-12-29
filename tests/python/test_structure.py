@@ -19,6 +19,14 @@ class SectionTest(unittest.TestCase):
         self.assertNotIn("sec-num", heads[4])
         self.assertIn("<h4 ", heads[4])
 
+    def test_only_the_paragraph_after_a_heading_is_marked_unindented(self):
+        # The stylesheet cannot say "after a heading" cheaply, so the engine does.
+        blocks = [b["html"] for b in compile_tex("Intro.\n\n\\section{One}\nFirst.\n\nSecond.")["blocks"]]
+        self.assertEqual(blocks[0], "<p>Intro.</p>")
+        self.assertEqual(blocks[2:], ['<p class="noindent">First.</p>', "<p>Second.</p>"])
+        nested = html("\\begin{theorem}\\paragraph{Case} one\n\ntwo\\end{theorem}")
+        self.assertEqual(nested.count('class="noindent"'), 1)
+
     def test_outline(self):
         outline = compile_tex(self.SOURCE)["outline"]
         self.assertEqual([(e["level"], e["number"], e["title"], e["line"]) for e in outline],
@@ -189,7 +197,7 @@ class TheoremTest(unittest.TestCase):
     def test_proof_ends_with_a_tombstone(self):
         out = html("\\begin{proof}\nFirst.\n\nLast.\n\\end{proof}")
         self.assertEqual(out, '<div class="proof"><p><span class="proof-head">Proof.</span> First.</p>'
-                              '<p>Last. <span class="qed">\u220e</span></p></div>')
+                              '<p>Last. <span class="qed">\u25a1</span></p></div>')
 
     def test_proof_title_and_symbol_option(self):
         out = html("\\begin{proof}[Proof of the lemma] x \\end{proof}", qedSymbol="QED")

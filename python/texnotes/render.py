@@ -274,7 +274,8 @@ class Renderer:
         if src is None:
             return f'<span class="graphic-missing" title="local images cannot be loaded">image: {escape(path, quote=False)}</span>'
         style = f' style="width:{_attr(node.a["width"])}"' if node.a["width"] else ""
-        return f'<img class="graphic" src="{_attr(src)}" alt="{_attr(path)}" loading="lazy"{style}>'
+        return (f'<img class="graphic" src="{_attr(src)}" alt="{_attr(path)}" loading="lazy" decoding="async"'
+                f' referrerpolicy="no-referrer"{style}>')
 
     def r_logo(self, node: Node) -> str:
         return LOGOS[node.a["text"]]
