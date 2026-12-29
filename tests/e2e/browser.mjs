@@ -207,7 +207,7 @@ try {
     assert.ok(await note.locator('.katex').count() >= 20, 'formulas are typeset');
     assert.equal(await note.locator('.tex:not(.tex-done)').count(), 0, 'no formula is left as source');
     assert.equal(await note.locator('.tex-failed').count(), 0);
-    assert.equal(await note.locator('.sec').count(), 5);
+    assert.equal(await note.locator('.sec').count(), 6);
     assert.match(await status('problems'), /No problems/);
     assert.match(await status('counts'), /\d+ words/);
     // KaTeX's fonts are served by the site and used: the note must not fall back to a system font
@@ -587,11 +587,11 @@ try {
   });
 
   await step('a setting changes the note at once', async () => {
-    assert.equal(await note.locator('.sec-num').count(), 5);
+    assert.equal(await note.locator('.sec-num').count(), 6);
     await lemma((app) => app.settings.set('document.numberSections', false));
     await until(() => note.locator('.sec-num').count(), (count) => count === 0, 'the section numbers to go');
     await lemma((app) => app.settings.reset('document.numberSections'));
-    await until(() => note.locator('.sec-num').count(), (count) => count === 5, 'the section numbers to return');
+    await until(() => note.locator('.sec-num').count(), (count) => count === 6, 'the section numbers to return');
   });
 
   await step('a reload brings back what was typed', async () => {
