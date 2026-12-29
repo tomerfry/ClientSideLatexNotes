@@ -8,7 +8,7 @@ import { icon } from './icons.js';
 function brand() {
   const mark = icon('logo');
   mark.setAttribute('class', 'brand-mark');
-  return h('div', { class: 'brand', title: 'Lemma' }, mark, 'Lemma', h('span', { class: 'brand-tag' }, 'live LaTeX notes'));
+  return h('div', { class: 'brand', title: 'Lemma' }, mark, h('span', { class: 'brand-name' }, 'Lemma'), h('span', { class: 'brand-tag' }, 'live LaTeX notes'));
 }
 
 const plural = (count, word) => `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;

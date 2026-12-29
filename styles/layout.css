@@ -29,6 +29,8 @@
 .brand-tag { font: 400 calc(var(--u) * 12) var(--font-ui); font-style: normal; color: var(--text-faint); }
 .topbar-spacer { flex: 1; }
 .topbar-group { display: flex; align-items: center; gap: 4px; }
+/* A button of the bar is as wide as it is, however little room there is: the name gives way first. */
+.topbar > .btn, .topbar-group > * { flex: none; }
 
 /* ── workspace ─────────────────────────────────────────────── */
 .sidebar {
@@ -88,6 +90,7 @@
   .workspace > .splitter::after { inset: -6px 0; }
   .brand-tag { display: none; }
 }
+@media (max-width: 420px) { .brand-name { display: none; } }      /* the mark says it */
 @media (max-width: 380px) { #theme-menu { display: none; } }      /* it is in the settings as well */
 
 .segmented {

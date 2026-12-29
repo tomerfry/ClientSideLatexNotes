@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { COMMANDS } from '../../src/app/command-list.js';
 import { fuzzy, rank, signsOf } from '../../src/app/fuzzy.js';
 
 const shown = (text, ranges) => ranges.map(([from, to]) => text.slice(from, to));
@@ -50,6 +51,26 @@ test('the beginnings of words and letters that stand together count for more', (
   assert.ok(fuzzy('set', 'Settings').score > fuzzy('set', 'Find a setting').score);
   // Of two that match alike, the shorter.
   assert.ok(fuzzy('print', 'Print').score > fuzzy('print', 'Print, or save as PDF').score);
+});
+
+test('a word that stands in the text in one piece is a better find than its letters from here and there', () => {
+  // Among the commands as they are, and not among six that were picked for it.
+  const titles = COMMANDS.map((command) => command.title);
+  assert.equal(order('set', titles)[0], 'Settings', 'not "Select the line", which has se and a t that begins a word');
+  assert.equal(order('tab', titles)[0], 'Let Tab leave the source, or indent again', 'not "Add a cursor on the line above"');
+  assert.equal(order('note', titles)[0], 'New note', 'not "Download this note (.tex)", for no and the te of tex');
+  assert.equal(order('fold', titles)[0], 'Fold everything');
+  assert.equal(order('undo', titles)[0], 'Undo');
+  // A whole word before the beginning of a longer one, and that before the middle of one.
+  assert.deepEqual(order('note', ['Footnotes', 'Search notes', 'A note']), ['A note', 'Search notes', 'Footnotes']);
+  // What is found says which kind of find it is.
+  assert.equal(fuzzy('set', 'Settings').whole, true);
+  assert.equal(fuzzy('new no', 'New note').whole, true, 'every word in one piece');
+  assert.equal(fuzzy('nn', 'New note').whole, false);
+  assert.equal(fuzzy('new nt', 'New note').whole, false, 'one word is not');
+  // Letters at the beginnings of words still find a thing, and beat a piece in the middle of a word.
+  assert.equal(order('nn', titles)[0], 'New note');
+  assert.equal(order('sn', ['Unsnarl', 'Search notes'])[0], 'Search notes');
 });
 
 test('no letter of the text is found twice', () => {

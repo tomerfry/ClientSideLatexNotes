@@ -107,3 +107,9 @@ kbd {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* Said to a screen reader, and not shown: a place whose words are read aloud when they change. */
+.spoken {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}

@@ -5,7 +5,8 @@
  *   number   a field, and a slider       string  a field
  *   text     a few lines                 color   a colour well and its value
  *   object   a table of two columns      (and `control` in the schema for the
- *                                         theme gallery and the colour table)
+ *                                         theme gallery, the colour table and
+ *                                         the keys of the commands)
  *
  * A change applies at once and is stored at once; there is nothing to confirm
  * and nothing to cancel. What differs from its default is marked and can be
@@ -21,7 +22,7 @@
  */
 
 import {
-  describeValue, exportText, groupSettings, hasSlider, importObject, matchesSetting, searchWords,
+  describeValue, exportText, groupSettings, hasSlider, importObject, matchesSetting, searchWords, wordsApart,
 } from '../app/settings-view.js';
 import { AUTO, THEMES, contrast, toHex } from '../app/themes.js';
 import { h } from '../core/dom.js';
@@ -30,6 +31,7 @@ import { debounce } from '../core/util.js';
 import { dateStamp, download, pickFiles } from '../notes/files.js';
 import { confirmDialog, onBackdropClick } from './dialog.js';
 import { icon } from './icons.js';
+import { keysControl } from './keys-control.js';
 
 const MAX_FILE = 2_000_000;
 const FAINT = 3;          // a colour closer than this to what it stands on is hard to see (WCAG 2, for what is drawn)
@@ -83,10 +85,11 @@ function flagField(field, wrong) {
 
 /* ── one control for each type ─────────────────────────────────
  * Each takes the setting's definition and `{ id, labelId, descId, commit,
- * complain, remark, settings }` and returns `{ node, refresh(value), wide }`:
- * commit(value) sets the setting, refresh(value) shows the value it has now.
- * complain(sentence) says what is wrong under the row, remark(sentence) what
- * is worth knowing. */
+ * complain, remark, say, settings }` and returns `{ node, refresh(value),
+ * wide }`: commit(value) sets the setting, refresh(value) shows the value it
+ * has now. complain(sentence) says what is wrong under the row,
+ * remark(sentence) what is worth knowing, and say(sentence, { undo }) what a
+ * change did elsewhere, in the dialog's own line, with a way to take it back. */
 
 function switchControl(def, { id, descId, commit }) {
   const input = h('input', { type: 'checkbox', role: 'switch', class: 'switch', id, 'aria-describedby': descId });
@@ -417,7 +420,7 @@ function colorsControl(def, context) {
   return table;
 }
 
-const CONTROLS = { themes: themesControl, colors: colorsControl };
+const CONTROLS = { themes: themesControl, colors: colorsControl, keys: keysControl };
 const BY_TYPE = {
   boolean: switchControl, number: numberControl, select: selectControl, string: stringControl, text: textControl, color: colorControl, object: tableControl,
 };
@@ -512,7 +515,7 @@ export function openSettings({ settings, version = '', focus = null }) {
       if (taken || !control.keeps) refresh();
       return taken;
     };
-    const control = (CONTROLS[def.control] ?? BY_TYPE[def.type])(def, { id, labelId, descId, commit, complain, remark, settings });
+    const control = (CONTROLS[def.control] ?? BY_TYPE[def.type])(def, { id, labelId, descId, commit, complain, remark, say, settings });
     const element = h(
       'div',
       { class: ['setting', control.wide && 'wide'], dataset: { key: def.key } },
@@ -690,6 +693,11 @@ export function openSettings({ settings, version = '', focus = null }) {
           const visible = matchesSetting(row.def, words) && wanted;
           row.element.hidden = !visible;
           if (!visible) continue;
+          // A long control shows the part of itself that the words are about, if they are about a
+          // part of it: those of them that do not say what the setting is called. ("new" is in the
+          // explanation of the keys, and is the name of one command: that row is the answer, and
+          // not every row there is. So it is for "keys new".)
+          row.control.search?.(wordsApart(row.def, words));
           inSection += 1;
           mark(row.label, row.def.label, words);
           mark(row.desc, row.def.description, words);
@@ -896,7 +904,10 @@ export function openSettings({ settings, version = '', focus = null }) {
       group.button.focus();
       return;
     }
-    row.element.scrollIntoView({ block: 'center' });
+    // In the middle of what can be seen; a row longer than that (the keys of the commands) from its
+    // top, and with the heading of its section where it is the first under it.
+    if (row.element.offsetHeight <= main.clientHeight * 0.8) row.element.scrollIntoView({ block: 'center' });
+    else (row.element.previousElementSibling?.tagName === 'H4' ? row.element.previousElementSibling : row.element).scrollIntoView({ block: 'start' });
     focusIn(row.element);            // of a group of choices, the one that is chosen
   }
 

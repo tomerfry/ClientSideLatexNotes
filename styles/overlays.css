@@ -1,5 +1,5 @@
-/* What lies over the application for a moment: menus, questions, messages,
- * and the target for files that are dragged in. */
+/* What lies over the application for a moment: menus, questions, the
+ * palette, messages, and the target for files that are dragged in. */
 
 /* ── menu ──────────────────────────────────────────────────── */
 .menu {
@@ -51,6 +51,77 @@
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .dialog .btn.danger { background: color-mix(in srgb, var(--err) 16%, var(--bg-3)); border-color: color-mix(in srgb, var(--err) 50%, var(--line)); }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+
+/* ── palette (src/ui/palette.js) ───────────────────────────── */
+.palette {
+  /* As far from the top as it is high at most, with a little left below: its foot is on the screen in a low window too. */
+  --palette-top: max(12px, 11vh);
+  width: min(640px, calc(100vw - 16px)); max-width: none; max-height: min(560px, calc(100dvh - var(--palette-top) - 12px));
+  margin-top: var(--palette-top); padding: 0; overflow: hidden;
+  background: var(--bg-2); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+}
+.palette[open] { display: flex; flex-direction: column; animation: dialog-in var(--dur) var(--ease); }
+/* A theme that is being looked at is behind the palette: it stays in sight. */
+.palette::backdrop { background: rgba(0, 0, 0, .3); }
+.palette-field { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.palette-field > .icon-svg { flex: none; width: 17px; height: 17px; color: var(--text-faint); }
+.palette-name {
+  flex: none; padding: 1px 9px; border-radius: 99px; white-space: nowrap;
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-3)); color: var(--text); font-size: calc(var(--u) * 12);
+}
+.palette-input {
+  flex: 1 1 auto; min-width: 0; height: 46px; padding: 0;
+  background: none; border: 0; outline: none; color: var(--text); font-size: calc(var(--u) * 15);
+}
+.palette-input:focus-visible { box-shadow: none; }       /* the field always has the focus: the option that is active shows where one is */
+.palette-input::placeholder { color: var(--text-faint); }
+.palette-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px; overscroll-behavior: contain; }
+.palette-heading {
+  padding: 8px 10px 3px; color: var(--text-faint);
+  font-size: calc(var(--u) * 11); font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
+}
+.palette-item {
+  display: flex; align-items: center; gap: .7em; min-height: 32px;
+  padding: 3px 10px; padding-inline-start: calc(10px + var(--depth, 0) * 16px);
+  border-radius: var(--radius-s); cursor: pointer;
+}
+.palette-item[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--bg-3)); }
+.palette-item .icon-svg { flex: none; width: 15px; height: 15px; color: var(--text-faint); }
+.palette-item .icon-check { color: var(--accent); }
+.palette-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-detail {
+  flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-faint); font-size: calc(var(--u) * 12); text-align: right;
+}
+.palette-item kbd { flex: none; margin-left: auto; }
+/* The letters that were typed, where they were found: marked under the text, which keeps its colour. */
+.palette mark {
+  background: none; color: inherit; font-weight: 700;
+  text-decoration: underline 2px var(--accent); text-underline-offset: 3px;
+}
+.palette-empty { padding: 16px; color: var(--text-dim); }
+.palette-more { padding: 8px 10px 6px; color: var(--text-faint); font-size: calc(var(--u) * 12); }
+.palette-foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 10px 5px 14px; border-top: 1px solid var(--line);
+  color: var(--text-faint); font-size: calc(var(--u) * 12);
+}
+.palette-keys { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.palette-keys kbd:not(:first-child) { margin-left: 6px; }
+.palette-keys kbd + kbd { margin-left: -2px; }
+.palette-ways { display: flex; gap: 2px; margin-left: auto; }
+.palette-way {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 7px;
+  background: none; border: 0; border-radius: var(--radius-s);
+  color: var(--text-faint); font-size: inherit; white-space: nowrap; cursor: pointer;
+}
+.palette-way:hover, .palette-way[aria-pressed="true"] { background: var(--bg-3); color: var(--text); }
+@media (max-width: 560px) {
+  .palette { --palette-top: 8px; }
+  .palette-keys { display: none; }
+}
 
 /* ── toasts ────────────────────────────────────────────────── */
 .toasts {
