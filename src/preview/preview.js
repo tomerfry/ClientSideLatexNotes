@@ -229,7 +229,8 @@ export class Preview {
     for (const node of nodes) {
       formulas.push({
         node, tex: node.textContent, display: node.classList.contains('tex-display'),
-        offset: Number(node.dataset.o) || 0, error: null, unknown: [],
+        // No offset: a copy, such as a heading quoted in the table of contents.
+        offset: 'o' in node.dataset ? Number(node.dataset.o) || 0 : null, error: null, unknown: [],
       });
     }
     if (!this.#settings.get('preview.remoteImages')) {
@@ -283,6 +284,7 @@ export class Preview {
     }
     for (const entry of this.#entries) {
       for (const formula of entry.formulas) {
+        if (formula.offset === null) continue;   // the original reports what is wrong with it
         if (!formula.error && formula.unknown.length === 0) continue;
         const range = formulaRange(this.#source, entry.block.from + formula.offset, formula.tex);
         const locate = (position, length) => {

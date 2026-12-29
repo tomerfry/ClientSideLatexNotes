@@ -58,6 +58,19 @@ class SectionTest(unittest.TestCase):
         self.assertEqual(out.count("<li"), 5)
         self.assertIn('<li class="toc-l2"><a href="#sec-1-2"><span class="toc-num">1.2</span>Sub two</a></li>', out)
 
+    def test_a_heading_quoted_in_the_contents_has_no_position_of_its_own(self):
+        # The contents show a copy of each title. Where its formulas are in the source,
+        # and what is wrong with them, is for the heading itself to say.
+        source = "% c\n\\tableofcontents\n\\section{The $\\foo + x^2$ theorem \\nosuch}\nText."
+        result = compile_tex(source)
+        toc, heading = result["blocks"][:2]
+        self.assertIn('<span class="tex">\\foo + x^2</span> theorem <span class="tex-unknown" title="unknown command">', toc["html"])
+        self.assertIn('<span class="tex" data-o="13">\\foo + x^2</span>', heading["html"])
+        self.assertEqual(source[heading["from"] + 13], "$")
+        self.assertNotIn("data-o", result["outline"][0]["html"])
+        # ...so text typed above the heading leaves the contents as they are
+        self.assertEqual(compile_tex("New first line.\n\n" + source)["blocks"][1]["html"], toc["html"])
+
     def test_title_block(self):
         source = "\\title{Notes on $\\pi$}\n\\author{Ada \\and Emmy}\n\\date{1843}\n\\maketitle\nBody."
         result = compile_tex(source)

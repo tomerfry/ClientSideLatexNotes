@@ -43,7 +43,7 @@ argument (which KaTeX cannot define). All other user macros are passed on as
 
 | Field | Content |
 |---|---|
-| `blocks` | `[{html, from, to, line, kind}]`, one per top-level block. A block's HTML does not depend on its position, so the preview only touches blocks whose HTML changed. What a stylesheet would need a sibling selector for is a class instead (`cont` on a paragraph that continues after a displayed formula, `noindent` on the one after a heading): see [the preview's stylesheet](frontend.md#the-notes-stylesheet). |
+| `blocks` | `[{html, from, to, line, kind}]`, one per top-level block. A block's HTML does not depend on its position, so the preview only touches blocks whose HTML changed: a formula says where it is in the source as an offset from the start of its block (`data-o`). A heading quoted in the table of contents carries no offset: it is a copy, and the heading itself is where its formulas are found and their problems reported. What a stylesheet would need a sibling selector for is a class instead (`cont` on a paragraph that continues after a displayed formula, `noindent` on the one after a heading): see [the preview's stylesheet](frontend.md#the-notes-stylesheet). |
 | `mathDefs` | `\def…` for every user macro, for the math renderer. |
 | `diagnostics` | `[{severity, code, message, from, to, line, col, hint?}]`, sorted by position. |
 | `outline` | Sections and theorems: `{level, kind, title, html, number, id, pos, line}`. |
