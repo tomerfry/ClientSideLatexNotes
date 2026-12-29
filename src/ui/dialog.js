@@ -27,8 +27,9 @@ export function onBackdropClick(dialog, handler) {
 /**
  * Ask a yes-or-no question. Resolves to true if it was confirmed.
  * With `danger`, the answer that changes nothing has the focus.
+ * `body` is what the question is about, where a sentence does not show it: nodes, under the text.
  */
-export function confirmDialog({ title, text, confirm = 'OK', cancel = 'Cancel', danger = false }) {
+export function confirmDialog({ title, text, body = null, confirm = 'OK', cancel = 'Cancel', danger = false }) {
   return new Promise((resolve) => {
     const yes = h('button', { class: ['btn', danger ? 'danger' : 'primary'], type: 'button' }, confirm);
     const no = h('button', { class: 'btn', type: 'button' }, cancel);
@@ -38,6 +39,7 @@ export function confirmDialog({ title, text, confirm = 'OK', cancel = 'Cancel', 
       { class: 'dialog', 'aria-labelledby': 'dialog-title' },
       heading,
       text ? h('p', { class: 'dialog-text' }, text) : null,
+      body,
       h('div', { class: 'dialog-actions' }, no, yes),
     );
     const before = document.activeElement;
