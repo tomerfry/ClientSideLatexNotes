@@ -209,7 +209,8 @@ custom properties and inherit through the shadow boundary, so themes reach it.
   stop of `$x$.` could begin the next line, and a tie (`for~$x$`) did not
   hold. `glue.js` therefore puts a formula and what is written against it
   with no space between (a full stop, a bracket, `-th`, the word before a
-  tie, another formula) into one element that does not break, `.tex-word`.
+  tie, another formula, the number of a footnote) into one element that does
+  not break, `.tex-word`.
   Where the words themselves may part is a space, or any character of a
   script written without spaces, so a Chinese sentence is not made one word.
   Inside `.tex-word` the formula would not break either, where KaTeX lets a

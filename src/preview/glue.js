@@ -83,7 +83,8 @@ export function units(items) {
 
 /**
  * Put each run into an element of its own. `nodes` are the children of `parent` that `found`
- * counts by (see `units`). A text that is only partly in a run is split.
+ * counts by (see `units`). A text that is only partly in a run is split; an element that was
+ * counted as words (the number of a footnote) is in a run whole.
  */
 export function wrap(parent, nodes, found, className) {
   // From the last: a text split for a later run keeps its beginning, which an earlier one may end in.
@@ -106,6 +107,9 @@ export function wrap(parent, nodes, found, className) {
 
 const WORD = 'tex-word';
 const FORMULA = '.tex:not(.tex-display)';
+/* What the engine writes against a word, to be read with it: the number of a footnote. It is
+ * kept as the full stop is: "$x$\footnote{...}." is the formula, the number and the full stop. */
+const MARK = '.fn-ref';
 /* Where the note's stylesheet keeps everything on one line already: nothing is to be done, and a
  * formula is not to break there (\mbox{$a = b$}). */
 const UNBROKEN = '.nowrap, .item-label';
@@ -118,7 +122,12 @@ export function keepTogether(root) {
   }
   for (const parent of parents) {
     const nodes = [...parent.childNodes];
-    const items = nodes.map((node) => (node.nodeType === 3 ? { text: node.data } : { math: node.nodeType === 1 && node.matches(FORMULA) }));
+    const items = nodes.map((node) => {
+      if (node.nodeType === 3) return { text: node.data };
+      if (node.nodeType !== 1) return {};
+      if (node.matches(FORMULA)) return { math: true };
+      return node.matches(MARK) ? { text: node.textContent } : {};
+    });
     wrap(parent, nodes, units(items), WORD);
   }
 }
