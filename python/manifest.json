@@ -1,6 +1,7 @@
 {
   "package": "texnotes",
   "files": [
-    "texnotes/__init__.py"
+    "texnotes/__init__.py",
+    "texnotes/lexer.py"
   ]
 }
