@@ -13,18 +13,15 @@ import {
 } from '../../vendor/codemirror/codemirror.js';
 import { mathAt } from './latex-language.js';
 import { afterBackslash } from './pairs.js';
-import { DEFAULT_SHORTCUTS } from './shortcut-defaults.js';
+import { DEFAULT_SHORTCUTS, shortcutProblem } from './shortcut-defaults.js';
 import { hasFields, insertTemplate } from './snippets.js';
 
 export { DEFAULT_SHORTCUTS };
 
-const MAX_TRIGGER = 8;
-
 /** The usable entries of a table, longest trigger first. */
 export function shortcutList(table) {
   return Object.entries(table || {})
-    .filter(([trigger, expansion]) => typeof expansion === 'string' && expansion !== ''
-      && trigger.length >= 2 && trigger.length <= MAX_TRIGGER && !/[\s\\{}$%]/.test(trigger))
+    .filter(([trigger, expansion]) => shortcutProblem(trigger, expansion) === '')
     .sort((a, b) => b[0].length - a[0].length || (a[0] < b[0] ? -1 : 1));
 }
 
