@@ -1,0 +1,41 @@
+name: ci
+
+# Runs on every pull request, and is reused by deploy.yml so nothing reaches
+# the public site without passing the same checks.
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: static checks + js tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Syntax, imports and engine manifest
+        run: node tools/check.mjs
+      - name: JavaScript unit tests
+        run: node --test "tests/js/**/*.test.js"
+
+  engine:
+    name: engine tests (python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 is the oldest supported interpreter; 3.14 is what Pyodide runs.
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Python unit tests
+        run: python -m unittest discover -s tests/python -v
