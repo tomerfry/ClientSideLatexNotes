@@ -7,21 +7,25 @@
  *   node tools/vendor.mjs [--workdir <dir>] [--no-install]
  *
  * It installs the versions pinned in tools/vendor/package.json (and its
- * lockfile) into a scratch directory (with --no-install it takes what is
- * installed in --workdir already, and fetches nothing), then
+ * lockfile) into a scratch directory, and fetches the fonts pinned in FONTS
+ * below into it (with --no-install it takes what is in --workdir already,
+ * and fetches nothing), then
  *
  *   - bundles CodeMirror 6 into vendor/codemirror/ (one module for the editor
  *     core, Vim and Emacs key bindings as separate modules that share it),
  *     with the corrections listed in CORRECTIONS below;
  *   - minifies KaTeX's ES module into vendor/katex/katex.js and copies its
  *     stylesheet and WOFF2 fonts;
+ *   - copies the fonts of FONTS into vendor/fonts/, each with its licence;
  *   - writes vendor/README.md (what is in there, which versions) and
- *     vendor/THIRD-PARTY-LICENSES.md (the licence of every bundled package).
+ *     vendor/THIRD-PARTY-LICENSES.md (the licence of every bundled package
+ *     and of every font).
  *
  * Nothing here runs in CI or in the browser.
  */
 
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
@@ -214,6 +218,46 @@ const CORRECTIONS = [
   },
 ];
 
+/* Fonts that are no package of npm. Each file is taken from the address its publisher serves it
+ * at, and has to be, byte for byte, the file that was looked at when it was chosen: its SHA-256
+ * is written here, and a file that is another one at its address stops the build, to be looked
+ * at again. `name` is what the file is called under vendor/fonts/<dir>/, `licence` the licence
+ * by its SPDX name, and `licenceFile` the file among them that holds its text: the licence of a
+ * font has to travel with the font. `remark` is said of it in vendor/README.md.
+ *
+ * Frank Ruhl Libre is the Hebrew of a note (styles/tokens.css, "Lemma Hebrew"). The file is the
+ * Hebrew subset that Google Fonts serves, as it is served: one variable font with the weights
+ * 300 to 900, which has the letters, the points, maqaf, geresh and gershayim, the sheqel sign
+ * and the presentation forms, and no cantillation marks. `version` is the one the font names
+ * itself by; "v23" in the address is the count Google Fonts keeps of what it serves. The licence
+ * is taken from google/fonts at the commit that last changed the font's folder there, so that
+ * its address is one file for good. */
+const FONTS = [
+  {
+    name: 'Frank Ruhl Libre',
+    version: '6.004',
+    licence: 'OFL-1.1',
+    dir: 'frank-ruhl-libre',
+    contents: 'Frank Ruhl Libre, the Hebrew of a note: the Hebrew subset that Google Fonts serves (one variable font, weights 300 to 900), and its licence',
+    licenceFile: 'OFL.txt',
+    remark: 'The `OFL.txt` of Frank Ruhl Libre is the file as `google/fonts` holds it. Its last twelve lines are the foot of a web page that was copied into it with the licence, and are no part of the licence.',
+    files: [
+      {
+        name: 'FrankRuhlLibre-Hebrew.woff2',
+        url: 'https://fonts.gstatic.com/s/frankruhllibre/v23/j8_w6_fAw7jrcalD7oKYNX0QfAnPW7Ll4ajn.woff2',
+        sha256: 'acdf9ed0a3fc287df8401d796892c1f72118f291e510e38328396f48e200b08c',
+      },
+      {
+        name: 'OFL.txt',
+        url: 'https://raw.githubusercontent.com/google/fonts/d02656ab69a1e0e58a41973c6930ec2c306a34c2/ofl/frankruhllibre/OFL.txt',
+        sha256: '4e9720b2544d946737e7dfe0027a62c23c7247f0144f08bc437cdcc2e6a7d828',
+      },
+    ],
+  },
+];
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
 /* 1. install the pinned packages */
 const modules = join(WORK, 'node_modules');
 const pkg = (name) => JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8'));
@@ -228,6 +272,24 @@ if (INSTALL) {
   for (const [name, version] of Object.entries(pinned)) {
     if (!existsSync(join(modules, name, 'package.json'))) throw new Error(`--no-install: ${name} is not installed in ${WORK}`);
     if (pkg(name).version !== version) throw new Error(`--no-install: ${name} ${pkg(name).version} is installed in ${WORK}, and ${version} is pinned`);
+  }
+}
+
+/* 1b. the pinned fonts: what is in the work directory already and is the pinned file is not fetched again */
+const fontFile = (font, file) => join(WORK, 'fonts', font.dir, file.name);
+for (const font of FONTS) {
+  mkdirSync(join(WORK, 'fonts', font.dir), { recursive: true });
+  for (const file of font.files) {
+    const path = fontFile(font, file);
+    if (existsSync(path) && sha256(readFileSync(path)) === file.sha256) continue;
+    if (!INSTALL) throw new Error(`--no-install: ${file.name} of ${font.name} is not in ${join(WORK, 'fonts', font.dir)}, or is not the file that is pinned`);
+    const response = await fetch(file.url);
+    if (!response.ok) throw new Error(`${font.name}: ${file.url} answered ${response.status}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (sha256(bytes) !== file.sha256) {
+      throw new Error(`${font.name}: ${file.url} is not the file that is pinned (${bytes.length} bytes, SHA-256 ${sha256(bytes)}): it has to be looked at before it is taken`);
+    }
+    writeFileSync(path, bytes);
   }
 }
 
@@ -309,7 +371,16 @@ writeFileSync(join(OUT, 'katex', 'katex.css'), css);
 const fonts = readdirSync(join(modules, 'katex', 'dist', 'fonts')).filter((f) => f.endsWith('.woff2'));
 for (const font of fonts) cpSync(join(modules, 'katex', 'dist', 'fonts', font), join(OUT, 'katex', 'fonts', font));
 
-/* 4. provenance: versions and licences of everything that ended up in a bundle */
+/* 4. the fonts of FONTS, as they were fetched; a text among them with the line ends of this repository */
+for (const font of FONTS) {
+  mkdirSync(join(OUT, 'fonts', font.dir), { recursive: true });
+  for (const file of font.files) {
+    const bytes = readFileSync(fontFile(font, file));
+    writeFileSync(join(OUT, 'fonts', font.dir, file.name), file.name.endsWith('.txt') ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes);
+  }
+}
+
+/* 5. provenance: versions and licences of everything that ended up in a bundle, and of the fonts */
 const bundled = new Set(['katex']);
 for (const meta of [cm.metafile, katex.metafile]) {
   for (const input of Object.keys(meta.inputs)) {
@@ -324,7 +395,7 @@ let readme = `# vendor/
 
 Third-party code, committed so the app can be served without a build step.
 **Do not edit these files by hand**: they are produced by \`node tools/vendor.mjs\`
-from the versions pinned in \`tools/vendor/package.json\`.
+from the versions pinned in \`tools/vendor/package.json\`${FONTS.length > 0 ? ', and from the fonts pinned in the script itself' : ''}.
 
 | File | Contents |
 |---|---|
@@ -333,13 +404,13 @@ from the versions pinned in \`tools/vendor/package.json\`.
 | \`codemirror/shared-*.js\` | code shared by the modules above |
 | \`katex/katex.js\` | KaTeX (ES module, minified) |
 | \`katex/katex.css\`, \`katex/fonts/\` | KaTeX stylesheet and fonts (WOFF2 only) |
-
+${FONTS.map((font) => `| \`fonts/${font.dir}/\` | ${font.contents} |\n`).join('')}
 ## Bundled packages
 
 | Package | Version | Licence |
 |---|---|---|
 `;
-let licences = '# Third-party licences\n\nThe files under `vendor/` contain the following packages.\n';
+let licences = `# Third-party licences\n\nThe files under \`vendor/\` contain the following packages${FONTS.length > 0 ? ' and fonts' : ''}.\n`;
 for (const name of names) {
   const info = pkg(name);
   readme += `| ${name} | ${info.version} | ${info.license} |\n`;
@@ -347,10 +418,23 @@ for (const name of names) {
   if (!file) throw new Error(`no licence file found for ${name}`);
   licences += `\n## ${name} ${info.version}\n\n\`\`\`\n${readFileSync(join(modules, name, file), 'utf8').trim()}\n\`\`\`\n`;
 }
+if (FONTS.length > 0) {
+  readme += '\n## Bundled fonts\n\nNot from npm: each file is fetched from the address below and checked against the SHA-256 pinned in `FONTS` in `tools/vendor.mjs`.\n';
+  readme += '\n| Font | Version | Licence | File | Taken from |\n|---|---|---|---|---|\n';
+  for (const font of FONTS) {
+    for (const file of font.files) {
+      readme += `| ${font.name} | ${font.version} | ${font.licence} | \`fonts/${font.dir}/${file.name}\` | <${file.url}> |\n`;
+    }
+    const text = readFileSync(fontFile(font, font.files.find((file) => file.name === font.licenceFile)), 'utf8').replace(/\r\n/g, '\n').trim();
+    licences += `\n## ${font.name} ${font.version} (font)\n\n\`\`\`\n${text}\n\`\`\`\n`;
+  }
+  const remarks = FONTS.filter((font) => font.remark);
+  if (remarks.length > 0) readme += `\n${remarks.map((font) => font.remark).join('\n\n')}\n`;
+}
 readme += '\nLicence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).\n';
 readme += '\n## Corrections\n\nA bundle is made from the package as it is published, but for these (see `CORRECTIONS` in `tools/vendor.mjs`):\n\n';
 for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. ${fix.what}, and nothing else is changed.\n`;
 writeFileSync(join(OUT, 'README.md'), readme);
 writeFileSync(join(OUT, 'THIRD-PARTY-LICENSES.md'), licences);
 
-console.log(`vendor/ rebuilt: ${names.length} packages, ${fonts.length} fonts (work dir: ${WORK})`);
+console.log(`vendor/ rebuilt: ${names.length} packages, ${fonts.length} fonts of KaTeX, ${FONTS.length} other font${FONTS.length === 1 ? '' : 's'} (work dir: ${WORK})`);

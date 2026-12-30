@@ -18,7 +18,9 @@ GitHub Pages. All changes therefore arrive through pull requests.
 - **No build step.** The browser runs the files in the repository as they are:
   plain ES modules, plain CSS. Third-party code is vendored under `vendor/`
   with its licence. To change a version, edit `tools/vendor/package.json` and
-  run `npm run vendor`; commit the regenerated `vendor/` with it.
+  run `npm run vendor`; commit the regenerated `vendor/` with it. A font that
+  is no package is pinned in `tools/vendor.mjs` (`FONTS`), by the address of
+  each file and its SHA-256.
 - **The engine is pure Python.** `python/texnotes/` may import only the
   standard library, so it loads under Pyodide without downloading packages and
   can be tested natively. A test enforces this.
