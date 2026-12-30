@@ -118,11 +118,17 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 800 
 
 const complaints = [];
 const elsewhere = new Set();
-/** Watch what a browser context asks other servers for, and use the local copy of the Python runtime in it. */
+const askedFor = new WeakMap();   // of each browser: the files of the site it asked for, in the order it asked
+/* The files of the face the site has for Hebrew, as its stylesheet names them. */
+const hebrewFiles = [...(await readFile(join(site, 'styles', 'tokens.css'), 'utf8')).matchAll(/url\("\.\.\/(vendor\/fonts\/[^"]+)"\)/g)].map((match) => match[1]);
+/** Watch what a browser context asks for, other servers above all, and use the local copy of the Python runtime in it. */
 async function prepare(browserContext, before = null) {
+  const paths = [];
+  askedFor.set(browserContext, paths);
   browserContext.on('request', (request) => {
     const url = new URL(request.url());
     if (url.protocol.startsWith('http') && url.origin !== origin) elsewhere.add(url.origin);
+    else if (url.pathname.startsWith(BASE)) paths.push(url.pathname.slice(BASE.length));
   });
   // Runs before the app's own scripts, on every load.
   await browserContext.addInitScript((pyodideUrl) => {
@@ -2274,8 +2280,7 @@ try {
   });
 
   /* ── Hebrew: a note written from the right ── */
-  const hebrewNote = async (viewport) => {
-    const visited = await visit(viewport);
+  const openHebrew = async (visited) => {
     const { tab } = visited;
     const more = tab.getByRole('button', { name: 'More about notes' });
     if (!(await more.isVisible())) await tab.locator('#sidebar-toggle').click();   // a drawer, on a narrow screen: its list is filled when it opens
@@ -2288,6 +2293,7 @@ try {
     assert.equal(await sheet.locator('.tex-failed').count(), 0);
     return { ...visited, sheet };
   };
+  const hebrewNote = async (viewport) => openHebrew(await visit(viewport));
 
   await step('a note in Hebrew is set from the right, with the names Hebrew has for things', async () => {
     const { visitor, tab, app, sheet } = await hebrewNote();
@@ -2371,6 +2377,155 @@ try {
     assert.equal(await sheet.locator('.thm-name').first().innerText(), 'הגדרה 1');
     await app((lemma) => lemma.settings.reset('document.direction'));
     await until(() => sheet.getAttribute('dir'), (dir) => dir === 'rtl', 'the note to be set from the right again');
+    await visitor.close();
+  });
+
+  /* The fonts that drew the text of an element, as the browser tells: the text it holds itself and
+     that of the elements directly in it (an emphasised word, a word in another language), and
+     nothing deeper. Each as [the family as the font's file names it, whether it is a font of the
+     page and not one of the computer]. */
+  const drawnWith = async (tab, find) => {
+    const line = await tab.context().newCDPSession(tab);
+    try {
+      await line.send('DOM.enable');
+      await line.send('CSS.enable');
+      await line.send('DOM.getDocument');
+      const { result } = await line.send('Runtime.evaluate', { expression: `(${find})()` });
+      const { nodeId } = await line.send('DOM.requestNode', { objectId: result.objectId });
+      const { fonts } = await line.send('CSS.getPlatformFontsForNode', { nodeId });
+      return fonts.map((font) => [font.familyName, font.isCustomFont]);
+    } finally {
+      await line.detach();
+    }
+  };
+
+  await step('the Hebrew of a note is set in the face that comes with the page: its file is fetched for a note with Hebrew and for no other, before the engine has answered, and never where the computer\u2019s own face is asked for', async () => {
+    assert.ok(hebrewFiles.length > 0 && hebrewFiles.every((file) => file.endsWith('.woff2')), `the stylesheet names the files of the face (${hebrewFiles.join(', ')})`);
+    const visited = await visit();
+    const { visitor, tab, app, token } = visited;
+    const fetched = (since = 0) => askedFor.get(visitor).slice(since).filter((path) => path.startsWith('vendor/fonts/'));
+    const faces = () => tab.evaluate(() => [...document.fonts].filter((font) => font.family.replace(/["']/g, '') === 'Lemma Hebrew').map((font) => font.status));
+    const title = () => document.querySelector('.preview-host').shadowRoot.querySelector('.doc-title');
+    const ofThePage = (fonts) => fonts.some(([family, own]) => own && !family.startsWith('KaTeX'));
+    const typeset = async () => {
+      await engineReadyIn(tab);
+      await until(() => app((lemma) => !lemma.compiler.stale && !lemma.preview.busy && lemma.compiler.shown !== null), Boolean, 'the preview to catch up');
+      await until(() => tab.locator('.preview-host .tex:not(.tex-done)').count(), (count) => count === 0, 'every formula to be typeset');
+    };
+
+    // The note a visitor meets has no Hebrew. All of it is on the page, and the file was not asked for.
+    await typeset();
+    assert.match(await tab.locator('.preview-host .doc-title').innerText(), /Welcome to Lemma/);
+    assert.ok(askedFor.get(visitor).some((path) => path.startsWith('vendor/katex/fonts/')), 'the fonts of the formulas were asked for');
+    assert.deepEqual(fetched(), []);
+    assert.deepEqual(await faces(), hebrewFiles.map(() => 'unloaded'));
+    // Nor is it for the signs the file has that are no script's, none of which the font of the formulas
+    // has: a hyphen as a pasted text may have it, the two dots over a letter as a mark of their own, a
+    // circle for a mark to stand on, the marks that turn a line round. And not for another script.
+    await app((lemma) => {
+      const { view } = lemma.editor;
+      view.dispatch({ changes: { from: view.state.doc.length, insert: '\n\nSigns: co\u2010operate, nai\u0308ve, \u25cc\u0307, left\u200e\u200f\u200c\u200dright, \u0416, \u0627.\n' } });
+    });
+    await tab.locator('.preview-host .doc p', { hasText: 'Signs: co' }).waitFor({ timeout: STEP_TIMEOUT });
+    await typeset();
+    await tab.evaluate(() => document.fonts.ready);
+    assert.deepEqual(fetched(), []);
+    assert.deepEqual(await faces(), hebrewFiles.map(() => 'unloaded'));
+
+    // A note with Hebrew: the file is fetched, once, and the letters are drawn with it.
+    const { sheet } = await openHebrew(visited);
+    await until(faces, (statuses) => statuses.every((status) => status === 'loaded'), 'the face to be there');
+    assert.deepEqual(fetched().sort(), [...hebrewFiles].sort());
+    const drawn = await until(() => drawnWith(tab, title), ofThePage, 'the title to be set in the face of the page');
+    assert.ok(drawn.every(([, own]) => own), `no letter of the title is in a font of the computer: ${JSON.stringify(drawn)}`);
+    // The Latin beside it keeps the font of the formulas, which comes first in the list.
+    const list = () => sheet.locator('.doc').evaluate((doc) => getComputedStyle(doc).fontFamily.replace(/["']/g, ''));
+    assert.match(await list(), /^KaTeX_Main, .*, Lemma Hebrew, Lemma Hebrew Book, Georgia, /);
+    const mixed = await drawnWith(tab, () => document.querySelector('.preview-host').shadowRoot.querySelector('p[dir="ltr"]'));
+    assert.ok(mixed.some(([family]) => family === 'KaTeX_Main') && ofThePage(mixed) && mixed.every(([, own]) => own), JSON.stringify(mixed));
+    // So do the full stops, the commas and the digits of a line of Hebrew: nothing in it is in a font of the computer.
+    const line = await drawnWith(tab, () => [...document.querySelector('.preview-host').shadowRoot.querySelectorAll('.doc p:not([dir])')].find((p) => /[\u05d0-\u05ea]/.test(p.textContent) && /[.,]/.test(p.textContent)));
+    assert.ok(line.some(([family]) => family === 'KaTeX_Main') && ofThePage(line) && line.every(([, own]) => own), JSON.stringify(line));
+    // The name of a theorem is bold, and its bold is the face's own: drawn the same where the browser
+    // is told to thicken nothing itself, and not as the regular letters are.
+    const name = sheet.locator('.thm-name').first();
+    assert.deepEqual(await name.evaluate((element) => [element.textContent.trim(), getComputedStyle(element).fontWeight]), ['הגדרה 1', '700']);
+    assert.ok(ofThePage(await drawnWith(tab, () => document.querySelector('.preview-host').shadowRoot.querySelector('.thm-name'))));
+    const widths = await tab.evaluate(async () => {
+      const probe = (style) => {
+        const span = document.body.appendChild(document.createElement('span'));
+        span.style.cssText = `position: absolute; visibility: hidden; white-space: nowrap; font: ${style} 64px "Lemma Hebrew"`;
+        span.textContent = 'הגדרה משפט הוכחה';
+        return span;
+      };
+      const spans = [probe('400'), probe('700'), probe('700')];
+      spans[2].style.fontSynthesis = 'none';
+      await document.fonts.load('700 64px "Lemma Hebrew"', 'ה');
+      const measured = spans.map((span) => span.getBoundingClientRect().width);
+      for (const span of spans) span.remove();
+      return measured;
+    });
+    assert.ok(widths[1] === widths[2] && Math.abs(widths[1] - widths[0]) > 1, `regular, bold, bold that the browser may not make: ${widths.join(', ')} px`);
+    // What Hebrew is written with beside its letters is the face's own as well: the maqaf, the geresh
+    // and the gershayim, the points under and in the letters, the sheqel sign. The example has none of them.
+    await app((lemma) => {
+      const { view } = lemma.editor;
+      view.dispatch({ changes: { from: view.state.doc.length, insert: '\n\nסימנים: בית\u05beספר, ג\u05f3ירפה, צה\u05f4ל, ש\u05b8\u05c1לו\u05b9ם, 5 \u20aa.\n' } });
+    });
+    const signs = () => [...document.querySelector('.preview-host').shadowRoot.querySelectorAll('.doc p')].find((p) => p.textContent.startsWith('סימנים:'));
+    await sheet.locator('.doc p', { hasText: 'סימנים:' }).waitFor({ timeout: STEP_TIMEOUT });
+    await typeset();
+    const marks = await until(() => drawnWith(tab, signs), ofThePage, 'the signs of Hebrew to be set');
+    assert.ok(marks.every(([, own]) => own), `none of them is left to a font of the computer: ${JSON.stringify(marks)}`);
+    assert.deepEqual(fetched().sort(), [...hebrewFiles].sort(), 'and nothing more was fetched for them');
+
+    // A list of fonts from the settings has its own fonts first, and the Hebrew of the note behind them.
+    await app((lemma) => lemma.settings.set('preview.fontFamily', 'Georgia, serif'));
+    assert.equal(await list(), 'Georgia, Lemma Hebrew, Lemma Hebrew Book, serif');
+    await until(() => drawnWith(tab, title), ofThePage, 'the title to be in the face of the page still: Georgia has no Hebrew');
+    await app((lemma) => lemma.settings.reset('preview.fontFamily'));
+
+    // The computer's own face, where it is asked for: the page's is out of the list, and draws nothing.
+    await app((lemma) => lemma.settings.set('preview.hebrewFont', 'system'));
+    assert.equal(await token('font-hebrew'), '"Lemma Hebrew Book"');
+    assert.match(await list(), /^KaTeX_Main, .*, Computer Modern Serif, Lemma Hebrew Book, Georgia, /);
+    await until(() => drawnWith(tab, title), (fonts) => fonts.length > 0 && !ofThePage(fonts), 'the title to be set in a font of the computer');
+    // A visit that begins at the note in Hebrew, with that asked for: nothing of the face is fetched.
+    let mark = askedFor.get(visitor).length;
+    await tab.reload();
+    await tab.waitForFunction(() => 'lemma' in globalThis, null, { timeout: STEP_TIMEOUT });
+    await until(() => sheet.getAttribute('dir'), (dir) => dir === 'rtl', 'the note in Hebrew to be the one that opens', BOOT_TIMEOUT);
+    await typeset();
+    assert.equal(await sheet.locator('.doc-title').innerText(), 'רציפות במידה שווה');
+    assert.ok(askedFor.get(visitor).slice(mark).some((path) => path.startsWith('vendor/katex/fonts/')), 'the page was fetched anew');
+    assert.deepEqual(fetched(mark), []);
+    assert.deepEqual(await faces(), hebrewFiles.map(() => 'unloaded'));
+    assert.ok(!ofThePage(await drawnWith(tab, title)));
+
+    // Asked for again, the face is fetched then, and the note is set in it.
+    await app((lemma) => lemma.settings.reset('preview.hebrewFont'));
+    assert.equal(await token('font-hebrew'), '"Lemma Hebrew", "Lemma Hebrew Book"');
+    await until(() => drawnWith(tab, title), ofThePage, 'the title to be set in the face of the page again');
+    const again = fetched(mark);
+    assert.ok(again.length > 0 && again.every((path) => hebrewFiles.includes(path)) && new Set(again).size === again.length, JSON.stringify(again));
+
+    // A visit that begins at a note with Hebrew: the file is asked for when the text is on its way to
+    // the engine, and not when the engine has answered. (The engine is held back here: it has no runtime.)
+    let release;
+    const held = new Promise((free) => { release = free; });
+    await visitor.route('**/pyodide/**', async (route) => {
+      await held;
+      await route.continue();
+    });
+    mark = askedFor.get(visitor).length;
+    await tab.reload();
+    await until(() => fetched(mark), (paths) => paths.length === hebrewFiles.length, 'the face to be asked for while the engine starts');
+    assert.doesNotMatch(await tab.locator('#status-engine').innerText(), /Engine ready/);
+    assert.equal(await tab.locator('.preview-host .doc-title').count(), 0, 'nothing of the note is on the page yet');
+    release();
+    await typeset();
+    await until(() => drawnWith(tab, title), ofThePage, 'the title to be set in the face of the page');
+    assert.deepEqual(fetched(mark).sort(), [...hebrewFiles].sort(), 'and it was fetched once');
     await visitor.close();
   });
 
@@ -2757,6 +2912,93 @@ try {
     await until(() => sheet.locator('.wide').count(), (count) => count === 0, 'the paragraph to be left alone where its line is long enough');
     await tab.setViewportSize({ width: 390, height: 800 });
     await until(() => sheet.locator('p[dir="rtl"].wide').count(), (count) => count === 1, 'and to be scrolled by itself again on the narrow one');
+    await visitor.close();
+  });
+
+  await step('the example in Hebrew at every width, from a narrow phone to a wide window: nothing is past the page, no formula is parted from what is written against it, and nothing is scrolled by itself but a displayed formula on a screen too narrow for it', async () => {
+    const { visitor, tab, app, sheet } = await hebrewNote({ width: 1000, height: 800 });
+    // The note alone, as wide as the window.
+    await app((lemma) => {
+      lemma.settings.set('layout.mode', 'preview');
+      lemma.settings.set('layout.sidebar', false);
+    });
+    await until(
+      () => tab.evaluate(() => [...document.fonts].filter((font) => font.family.replace(/["']/g, '') === 'Lemma Hebrew').map((font) => font.status)),
+      (statuses) => statuses.length > 0 && statuses.every((status) => status === 'loaded'), 'the face of the note\u2019s Hebrew to be there',
+    );
+    await tab.evaluate(() => document.fonts.ready);
+    const laidOut = () => tab.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    const measured = () => tab.locator('.preview-scroll').evaluate((pane) => {
+      const page = pane.querySelector('.preview-host').shadowRoot.querySelector('.page');
+      const doc = page.querySelector('.doc');
+      const frame = pane.getBoundingClientRect();
+      // What is painted to either side of the pane. Of what stands in a block that scrolls, what the block shows.
+      const past = [];
+      for (const element of doc.querySelectorAll('*')) {
+        if (element.closest('.katex-mathml')) continue;   // read aloud, never shown
+        let { left, right, height } = element.getBoundingClientRect();
+        if (right <= left || height === 0) continue;
+        for (let around = element.parentElement; around && around !== page; around = around.parentElement) {
+          if (getComputedStyle(around).overflowX === 'visible' || around.closest('.katex')) continue;
+          const box = around.getBoundingClientRect();
+          left = Math.max(left, box.left);
+          right = Math.min(right, box.right);
+        }
+        if (right > left && (left < frame.left - 1 || right > frame.left + pane.clientWidth + 1)) {
+          past.push(`${element.className || element.tagName}: ${Math.round(left - frame.left)} to ${Math.round(right - frame.left)}`);
+        }
+      }
+      // Every character written against a formula, and the part of the formula it is written against:
+      // the two are on one line.
+      const parts = (formula) => [...formula.querySelectorAll('.katex-html > .katex-base')];
+      const formula = (node) => node?.nodeType === 1 && node.matches('.tex');
+      let pairs = 0;
+      const parted = [];
+      for (const word of doc.querySelectorAll('.tex-word')) {
+        const nodes = [...word.childNodes];
+        nodes.forEach((node, index) => {
+          if (node.nodeType !== 3 || node.data.length === 0) return;
+          const against = (part, at, follows) => {
+            if (!part) return;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            const mark = range.getBoundingClientRect();
+            const box = part.getBoundingClientRect();
+            pairs += 1;
+            if (follows ? mark.top > box.bottom - 4 : box.top > mark.bottom - 4) parted.push(word.textContent.slice(0, 40));
+          };
+          if (formula(nodes[index - 1])) against(parts(nodes[index - 1]).pop(), 0, true);
+          if (formula(nodes[index + 1])) against(parts(nodes[index + 1])[0], node.data.length - 1, false);
+        });
+      }
+      // What is scrolled by itself: a block that has more in it than it shows, and shows the rest when it is scrolled.
+      const scrolled = [...doc.querySelectorAll('*')].filter((element) => {
+        const flow = getComputedStyle(element).overflowX;
+        return (flow === 'auto' || flow === 'scroll') && element.scrollWidth > element.clientWidth + 1;
+      }).map((element) => `${element.className || element.tagName}: ${element.scrollWidth} px in ${element.clientWidth}`);
+      return { wider: pane.scrollWidth - pane.clientWidth, past: past.slice(0, 4), pairs, parted, alone: doc.querySelectorAll('.wide').length, scrolled };
+    });
+    const seen = [];
+    for (let width = 260; width <= 1000; width += 5) {
+      await tab.setViewportSize({ width, height: 800 });
+      await laidOut();
+      seen.push({ width, ...(await measured()), lost: await lostOnTheLeft(tab) });
+    }
+    const at = (wrong) => seen.filter(wrong).map(({ width, ...rest }) => `${width} px: ${JSON.stringify(rest)}`);
+    assert.equal(seen.length, 149);
+    assert.ok(seen.every(({ pairs }) => pairs >= 10), `the example has formulas with something written against them (${seen[0].pairs} places)`);
+    assert.deepEqual(at(({ wider }) => wider > 1), [], 'the pane is nowhere wider than what it shows');
+    assert.deepEqual(at(({ past, lost }) => past.length > 0 || lost.length > 0), [], 'nothing is painted past the page');
+    assert.deepEqual(at(({ parted }) => parted.length > 0), [], 'no formula is parted from what is written against it');
+    // A paragraph of the example is nowhere too wide for its line. A displayed formula is, on the
+    // narrowest screens, and is scrolled by itself there: that is seen, and nothing else is. From the
+    // width of a phone on, every formula is shown whole: the letters of the note are no wider than that.
+    assert.deepEqual(at(({ alone }) => alone > 0), [], 'no paragraph of the example is scrolled by itself');
+    assert.ok(seen[0].scrolled.length > 0, `at ${seen[0].width} px a displayed formula is wider than its line, and that is seen`);
+    assert.deepEqual(at(({ scrolled }) => scrolled.some((what) => !what.startsWith('katex-display'))), [], 'what is scrolled by itself is a displayed formula');
+    assert.deepEqual(at(({ width, scrolled }) => width >= 390 && scrolled.length > 0), [], 'on a phone 390 px wide, and on all that is wider, nothing is scrolled by itself');
+    assert.equal(await sheet.getAttribute('dir'), 'rtl');
     await visitor.close();
   });
 
