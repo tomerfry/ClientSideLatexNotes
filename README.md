@@ -25,7 +25,7 @@ jsDelivr CDN), and an image that a note itself names by a web address.
 | ✅ | Context-aware autocomplete: commands with their symbols, environments, labels, the note's own macros; arguments as places to fill in, also one template inside another; environments that close themselves ([how it works](docs/frontend.md#suggestions-and-reflexes)) |
 | ✅ | Notes library: kept in the browser, search, trash, an outline, `.tex` and zip import / export, print; safe with two tabs open ([how it works](docs/frontend.md#notes)) |
 | ✅ | Math themes (chalkboard, blueprint, graph paper, manuscript, Monokai, midnight, daylight, or the system's day and night) and a setting for everything: searchable, with every colour, font and behaviour changeable, as JSON, and as a file to carry to another browser ([how it works](docs/frontend.md#settings)) |
-| ✅ | Notes in Hebrew, and any text written from the right: each paragraph set from its own side with its formulas left as they are, the names Hebrew has for theorems, proofs and dates, and an editor that keeps commands in order inside a Hebrew line ([how it works](docs/frontend.md#text-written-from-the-right)) |
+| ✅ | Notes in Hebrew, and any text written from the right: each paragraph set from its own side with its formulas left as they are, the names Hebrew has for theorems, proofs and dates, a Hebrew typeface that comes with the page, and an editor that keeps commands in order inside a Hebrew line ([how it works](docs/frontend.md#text-written-from-the-right)) |
 | ✅ | A command palette (one field that finds a note, a command, a heading, a theme or a setting by a few letters) and keys you can rebind: every command listed with its keys, a key taken from the command that had it and given back with Undo ([how it works](docs/frontend.md#commands-keys-and-the-palette)) |
 | ✅ | Lessons: twenty-four short ones, from a first paragraph to tables and a note in Hebrew. Each shows one thing with examples you can change, then asks you to write it and ticks what it asks as it comes true, however you wrote it. Nothing is locked; hints and the answer are there when asked for ([how they work, and how to write one](docs/lessons.md)) |
 
@@ -50,7 +50,13 @@ What is known, said plainly:
 - **What you write is kept in this browser**, on this device: notes, settings
   and what you did in the lessons. Clearing the site's data clears them, so
   export what matters (the menu of a note has “Download all notes”).
-- **Hebrew** is set in the fonts your computer has; none comes with the page.
+- **Hebrew** in a note is set in Frank Ruhl Libre, which comes with the page
+  (19 kB, fetched when a note has Hebrew in it and not otherwise), so a note
+  looks the same on every computer; Settings → Preview → Hebrew font has the
+  computer's own instead. The face has no cantillation marks: a letter that
+  carries one is set in a font of the computer. The source beside the note is
+  set in a font the computer has, as its Latin is, and so is any other script
+  written from the right.
 - **Browsers.** Developed in Chromium (Chrome and Edge, on Windows, and on
   Linux in CI). Firefox and Safari use nothing that is known to be missing
   there, but neither has been tried, and neither have macOS, a phone itself
@@ -76,7 +82,7 @@ python/texnotes/    the engine - pure standard-library Python (docs/engine.md)
 python/manifest.json  files the browser downloads into Pyodide's filesystem
 lessons/            the lessons: one .tex file each, and the order they come in (docs/lessons.md)
 assets/notes/       notes that ship with the app
-vendor/             CodeMirror 6 and KaTeX, pinned and rebuilt by `npm run vendor`
+vendor/             CodeMirror 6, KaTeX and the font of a note's Hebrew, pinned and rebuilt by `npm run vendor`
 tests/python/       engine tests (run natively: no browser needed)
 tests/js/           unit tests for the browser modules (node --test)
 tests/e2e/          the engine on Pyodide, and the whole app in a real browser
