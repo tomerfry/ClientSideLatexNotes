@@ -3,9 +3,9 @@
  * A theme is an attribute on the root element (`data-theme`); the colours that
  * go with it are CSS (styles/tokens.css, styles/themes.css). What is set here
  * besides: the paper behind the note (`data-pattern`), stilled motion
- * (`data-motion`), and custom properties for an accent, single colours, and
- * the interface's font. src/boot.js does the first of it before the page is
- * drawn; this module takes over from there.
+ * (`data-motion`), and custom properties for an accent, single colours, the
+ * interface's font, and the face of the note's Hebrew. src/boot.js does the
+ * first of it before the page is drawn; this module takes over from there.
  */
 
 import { customProperties, resolveTheme, themeById } from './themes.js';
@@ -44,7 +44,7 @@ export function mountAppearance({
     }
   }
 
-  const stops = [settings.watch('appearance.', apply)];
+  const stops = [settings.watch(['appearance.', 'preview.hebrewFont'], apply)];
   if (media) {
     media.addEventListener('change', apply);
     stops.push(() => media.removeEventListener('change', apply));

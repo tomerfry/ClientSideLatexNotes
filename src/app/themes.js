@@ -154,10 +154,14 @@ export function colorTableProblem(table) {
 /** What is wrong with an accent of one's own ('' if nothing; empty is "the theme's"). */
 export const accentProblem = (value) => (value === '' || SOLID.test(value) ? '' : 'The accent has to be a solid colour: six digits, as in #1a2b3c.');
 
+/* The Hebrew of the note in the fonts the computer has (styles/tokens.css): the list of the
+ * note's Hebrew faces without the one that comes with the page, which is then never asked for. */
+export const HEBREW_INSTALLED = '"Lemma Hebrew Book"';
+
 /**
  * The custom properties the settings put on top of the theme, as
  * `{ '--name': value }`: an accent of one's own, single colours, the size and
- * the font of the interface.
+ * the font of the interface, and the face of the note's Hebrew.
  */
 export function customProperties(get) {
   const properties = {};
@@ -177,5 +181,7 @@ export function customProperties(get) {
   if (size !== 13) properties['--ui-size'] = `${size}px`;
   const font = get('appearance.uiFont').trim();
   if (font) properties['--font-ui'] = font;
+  // On the root and not on the note alone: a heading of the note is shown in the outline as well.
+  if (get('preview.hebrewFont') === 'system') properties['--font-hebrew'] = HEBREW_INSTALLED;
   return properties;
 }

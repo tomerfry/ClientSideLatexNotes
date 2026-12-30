@@ -8,7 +8,10 @@
  *   3. python/manifest.json lists exactly the engine's .py files, because the
  *      worker downloads the engine file by file from that list;
  *   4. the Pyodide the app downloads is the Pyodide the tests run the engine
- *      on, and every stylesheet the page or the preview links exists.
+ *      on, and every stylesheet the page or the preview links exists;
+ *   5. what a stylesheet fetches (a font) is a file of the site: named by a
+ *      path beside the stylesheet, there on disk, and in a folder that
+ *      tools/build-site.mjs publishes.
  *
  * Run with `npm run check`.
  */
@@ -80,9 +83,30 @@ for (const m of index.matchAll(/(?:href|src)="([^"#:]+)"/g)) {
   if (!existsSync(join(ROOT, m[1]))) problems.push(`index.html: ${m[1]} does not exist`);
 }
 
+/* 5. what the stylesheets fetch is published with them */
+const published = /const RUNTIME = \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'tools', 'build-site.mjs'), 'utf8'))?.[1]
+  .match(/'[^']+'/g)?.map((name) => name.slice(1, -1));
+if (!published) problems.push('site: cannot read what is published (RUNTIME) from tools/build-site.mjs');
+let fetched = 0;
+for (const sheet of walk(join(ROOT, 'styles'), ['.css'])) {
+  const css = readFileSync(sheet, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) {
+    const target = m[2];
+    if (target.startsWith('data:')) continue;
+    fetched += 1;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(target)) {
+      problems.push(`${rel(sheet)}: url(${target}) is not a path beside the stylesheet: the site is served from a sub-path, and its styles fetch nothing from elsewhere`);
+      continue;
+    }
+    const file = resolve(dirname(sheet), target.replace(/[?#].*$/, ''));
+    if (!existsSync(file)) problems.push(`${rel(sheet)}: url(${target}) does not exist`);
+    else if (published && !published.includes(rel(file).split('/')[0])) problems.push(`${rel(sheet)}: url(${target}) is in a folder that tools/build-site.mjs does not publish`);
+  }
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s)`);
   process.exit(1);
 }
-console.log(`ok - ${jsFiles.length} JavaScript files checked`);
+console.log(`ok - ${jsFiles.length} JavaScript files checked, ${fetched} ${fetched === 1 ? 'file' : 'files'} fetched by the stylesheets`);

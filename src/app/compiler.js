@@ -43,6 +43,7 @@ export class LiveCompiler {
   #settings;
   #onResult;
   #onError;
+  #ahead;
   #key;
   #live;
   #options;
@@ -57,9 +58,11 @@ export class LiveCompiler {
    * `key` names the queue in the engine: of two compilations with one key that wait, the older
    * is dropped. `live()` says whether typing compiles. `options()` is the engine's options as
    * JSON, and `request(text, options)` the call to make: `[name of the function, its arguments]`.
+   * `ahead(text)` is told every text that is about to be compiled: for what the page can fetch
+   * while the engine works.
    */
   constructor({
-    engine, editor, settings, onResult, onError = () => {},
+    engine, editor, settings, onResult, onError = () => {}, ahead = () => {},
     key = 'compile',
     live = () => settings.get('preview.live'),
     options = () => JSON.stringify(documentOptions(settings)),
@@ -70,6 +73,7 @@ export class LiveCompiler {
     this.#settings = settings;
     this.#onResult = onResult;
     this.#onError = onError;
+    this.#ahead = ahead;
     this.#key = key;
     this.#live = live;
     this.#options = options;
@@ -107,6 +111,7 @@ export class LiveCompiler {
     const snapshot = this.#editor.snapshot();
     const epoch = this.#epoch;
     this.#stale = false;
+    this.#ahead(snapshot.text);
     let raw;
     try {
       const [name, args] = this.#request(wellFormed(snapshot.text), this.#options());
