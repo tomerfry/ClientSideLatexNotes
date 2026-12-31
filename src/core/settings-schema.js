@@ -271,6 +271,13 @@ export const SCHEMA = [
     placeholder: 'Georgia, serif', category: 'Preview', section: 'Page',
   },
   {
+    key: 'preview.hebrewFont', type: 'select', default: 'bundled',
+    options: [choice('bundled', 'Lemma\u2019s own: Frank Ruhl Libre'), choice('system', 'One this computer has')],
+    label: 'Hebrew font',
+    description: 'What the Hebrew letters of the note are set in: Computer Modern has none. Lemma\u2019s own face looks the same on every computer. It is fetched from this site when a note with Hebrew is opened, and never for a note without. The computer\u2019s is the first book face that is installed, and nothing is fetched for it. A font named under \u201cFont family\u201d that has Hebrew comes before either.',
+    category: 'Preview', section: 'Page',
+  },
+  {
     key: 'preview.followCursor', type: 'boolean', default: true,
     label: 'Follow the cursor', description: 'Scroll the preview to the part of the note being edited.', category: 'Preview', section: 'Navigation',
   },

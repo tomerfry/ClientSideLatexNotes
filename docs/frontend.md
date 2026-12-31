@@ -355,13 +355,80 @@ from the left begin at the left end of what can be scrolled and lines from
 the right at its right end, so the two kinds are not in sight together.
 
 **Fonts.** Computer Modern has no Hebrew, and neither have the fixed-width
-fonts of most systems. The font lists therefore end in two families of the
-page's own, "Lemma Hebrew Book" for the note and "Lemma Hebrew Plain" for the
-source, declared in `styles/tokens.css` from `local()` sources with a
-`unicode-range` of Hebrew: the first installed font that is sure to have the
-letters is used for them, and the Latin beside them keeps its own font.
-Nothing is downloaded, so what Hebrew looks like depends on the fonts the
-computer has.
+fonts of most systems. The font lists therefore name families of the page's
+own for it, declared in `styles/tokens.css` with a `unicode-range` of Hebrew:
+each is used for Hebrew letters only, and the Latin beside them keeps its own
+font.
+
+The Hebrew of a note is set in "Lemma Hebrew", which is Frank Ruhl Libre
+6.004 (SIL Open Font License): a book face, so that a note looks the same on
+every computer. The file is the Hebrew part of it as Google Fonts serves it,
+one font of 18,748 bytes that holds every weight from 300 to 900, so the bold
+of a heading or of a theorem's name is the face's own and not the browser's
+thickening of the regular letters. It has the letters and their points, the
+maqaf, geresh and gershayim, the sheqel sign, and the letters written in one
+piece. It has no cantillation marks: a letter that carries one is set, with
+its marks, in a font of the computer. And it is upright only: where a note
+asks for italics (the statement of a theorem, `\emph`), the browser slants
+it. It is in
+`vendor/fonts/frank-ruhl-libre/` beside its licence, and `tools/vendor.mjs`
+names the address it was fetched from and its SHA-256 (*Third-party code*
+below). The page neither links nor preloads it. A browser fetches a face
+that has a `unicode-range` when it has a letter of the range to draw in that
+family, and not before, so a visitor whose notes have no Hebrew is never sent
+the file. `tests/e2e/browser.mjs` holds the page to that: the note a visitor
+meets asks for no file of `vendor/fonts/`, and the example in Hebrew asks for
+it once.
+
+The range is therefore what is Hebrew and nothing else: the Hebrew block
+(the letters with their points and marks, the maqaf, geresh and gershayim),
+the letters written in one piece (U+FB1D to U+FB4F), and the sheqel sign.
+Google's own rule for the same file names a few signs more that belong to no
+script: U+0307 and U+0308 (a dot and two dots over a letter), U+200C to
+U+2010 (the marks that join letters or turn a line round, and a hyphen) and
+U+25CC (a circle for a mark to stand on). They are left out. KaTeX's text
+font has none of them, so "Lemma Hebrew" would be the first family of the
+list to claim them, and the file would be fetched for a note without a Hebrew
+letter in it. Tried in Edge with that wider rule, a note in English asked for
+the file because of a hyphen as a text pasted from a PDF may have it (U+2010
+in "co-operate"), because of an accent written as a letter and a mark (an
+`i` and U+0308 in "naive"), and because of a dotted circle; with the rule as
+it is, none of the three does. The signs are drawn by the fonts that drew
+them before.
+
+Fetched that way alone, the file would arrive after the note: the note would
+be drawn in the next font of the list, and again a moment later
+(`font-display: swap`, since letters in another font are better than none
+while a file is on its way). So the page asks for the face itself as soon as
+a text with Hebrew is on its way to the engine: `hebrewAhead()` in
+`src/preview/fonts.js`, which the live compiler calls with every text it
+sends. On a visit that begins at a note in Hebrew the file is there while the
+engine is still starting. A lesson is not compiled that way, and has the
+stylesheet's fetch alone.
+
+Behind that face in the list are two families made of the fonts the computer
+has (`local()` sources, for which nothing is fetched): "Lemma Hebrew Book"
+for the note and "Lemma Hebrew Plain" for the source, each the first
+installed font that is sure to have the letters. The note is set in the first
+while the file is on its way, or where it cannot be had, and altogether where
+`preview.hebrewFont` is `system` ("One this computer has").
+`src/app/appearance.js` then puts `--font-hebrew` on the root without the
+page's face; no list names "Lemma Hebrew" any more, and the file is not asked
+for. The property is on the root, not on the note, because the interface
+shows words of a note in the note's font as well (the name of a theorem in
+the outline).
+
+A list of fonts of one's own (`preview.fontFamily`) names its fonts and says
+nothing of Hebrew. `noteFonts()` puts `var(--font-hebrew)` into it: before
+the `serif` it ends with, or at its end if it ends with no kind of font at
+all. The fonts the list names come first, so Hebrew is set in one of them
+that has it. A list that ends with another kind (`sans-serif`, `monospace`)
+is left as it is written, since the note's Hebrew face is a book face. Words
+inside a formula (`\text{…}`) are set in the note's Hebrew face too.
+
+The source has no font of the page's. Its Latin is set in a font of the
+computer (`--font-mono` is a list of installed ones), every system has a
+plain Hebrew face, and a book face would stand among the code as a stranger.
 
 **The interface** is in English, and written from the left. What it shows of
 a note is written the note's way: its name in the list and the line a search
@@ -1038,6 +1105,7 @@ of it on the root element:
 | `--accent`, `--accent-ink`, `--doc-accent` | `appearance.accent`, or `accent` among the single colours; the ink is black or white, whichever reads better on it, unless an ink was chosen too |
 | `--<token>` | each row of `appearance.colors` |
 | `--ui-size`, `--font-ui` | `appearance.uiFontSize`, `appearance.uiFont` |
+| `--font-hebrew` | `preview.hebrewFont`: the faces of a note's Hebrew, without the one that comes with the page where the computer's own is asked for |
 
 **Sizes.** `--u` is the chosen size of the interface's text over the 13 px
 the interface was drawn for, and every font size of the interface is a
@@ -1135,10 +1203,19 @@ runtime is fetched by the worker. Notes are data, never code:
 ## Third-party code
 
 `vendor/` holds CodeMirror 6 (one ES-module bundle, plus the Vim and Emacs
-keymaps loaded on demand) and KaTeX with its fonts. The versions are pinned in
+keymaps loaded on demand), KaTeX with its fonts, and the font of a note's
+Hebrew (`vendor/fonts/`). The versions are pinned in
 `tools/vendor/package.json`, and `npm run vendor` rebuilds the folder from
 them, including `vendor/THIRD-PARTY-LICENSES.md`. Nothing is fetched from a
 CDN at run time except the Python runtime.
+
+The font is no npm package. It is pinned in `tools/vendor.mjs` (`FONTS`) by
+the address of each of its files and the SHA-256 of what was found there,
+and a file that is not the one that was pinned stops the build. Its licence
+is kept beside it, as the licence asks, and repeated in
+`vendor/THIRD-PARTY-LICENSES.md`. `tools/check.mjs` holds every stylesheet to
+fetching files of the site only: named by a path beside the stylesheet, there
+on disk, and in a folder that `tools/build-site.mjs` publishes.
 
 A bundle is made from each package as it is published, with one kind of
 exception: where a published file would not work once it is bundled, or does
@@ -1193,18 +1270,18 @@ on its two sides whichever way it is written, because the painter takes the
 sides of all lines from the first line it finds.
 
 `npm run vendor -- --workdir <dir> --no-install` builds from the packages that
-are installed in `<dir>` already, after checking that they are the pinned
-versions, and fetches nothing.
+are installed in `<dir>` already, and the fonts in `<dir>/fonts/`, after
+checking that they are the pinned versions, and fetches nothing.
 
 ## Tests
 
 | Command | What it runs |
 |---|---|
-| `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere |
-| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, and that no size of the interface is fixed. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text. The table of keys is walked at random as well: after no step may a key belong to two commands. The lessons' course, what is kept of them (two tabs on one store), and what a lesson shows of the engine's answer are tested as plain functions |
+| `npm run check` | Syntax of every module, that every imported or linked file exists, the engine manifest, one Pyodide version everywhere, and that what a stylesheet fetches is a file the site publishes |
+| `npm run test:js` | Unit tests in Node. The CodeMirror bundle and KaTeX need no DOM, so the language, the pairing rules, the reflexes, the diffing and the math renderer are tested directly. The stylesheets are read as text: the contrast of every theme, that no size of the interface is fixed, and that the face of a note's Hebrew is declared for Hebrew alone, from a file of the site that is the one pinned. Some tests run the Python engine: they feed its formulas to KaTeX, and choose from its real answers what the editor would insert. What the editor is told about lines of Hebrew is asked for as it is, with any pieces of the note in sight. The library is tested as several tabs on one store, with writes that fail and pages that close before, during and after a write, and against a model: two thousand random histories of several tabs, none of which may lose text. The table of keys is walked at random as well: after no step may a key belong to two commands. The lessons' course, what is kept of them (two tabs on one store), and what a lesson shows of the engine's answer are tested as plain functions |
 | `npm run test:py` | The engine's tests on the installed Python |
 | `npm run test:wasm` | The engine's tests again, on Pyodide in Node |
-| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, and the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach; the palette finding a command, a note, a heading, a setting, and showing a theme before it is chosen; a command given another key, which is taken from the one that had it, said, undone, kept over a reload and put back; the keys of Vim and Emacs before the application's in the source; a key that AltGr types running no command; the lessons on their map, one opened and solved by writing, an example changed and put back, hints, the answer and Undo, a draft over a reload, their addresses with Back and Forward, one part at a time on a narrow screen, and another tab's work on the map. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
+| `npm run test:e2e` | The app in the installed Chrome or Edge: boot, typeset, type, mark problems, jump, resize, suggestions taken with the keyboard, reflexes, hover help, reload, narrow screen, engine failure and recovery; notes made, found, thrown away, exported and imported, two tabs on one note (and one that deletes what the other is writing), a page that closes, print; every setting listed, searched, changed, put back and taken back again, themes chosen and there before the application starts, tables with rows that cannot be, settings as JSON and as a file (with the question a file has to pass), a second tab that follows; the keys of Emacs and of Vim; a note in Hebrew set from the right with the names Hebrew has for things, its source with commands and formulas in order inside a Hebrew line (and inside a comment, an English line, and a line too long to be shown whole), selections painted letter for letter and Home and End in lines written both ways and in rows broken inside a sentence of the other language, the face that comes with the page for its Hebrew, which draws its letters, its points and its bold, fetched for a note with Hebrew and for no other, ahead of the engine, and not at all where the computer's own is asked for; the same note on a narrow screen, where nothing may be painted to the left of the pane and a formula too wide for its line has to be within reach, and at every width from 260 to 1000 pixels, where nothing may be past the page, no formula parted from what is written against it, and nothing scrolled by itself but a displayed formula on a screen narrower than a phone's; the palette finding a command, a note, a heading, a setting, and showing a theme before it is chosen; a command given another key, which is taken from the one that had it, said, undone, kept over a reload and put back; the keys of Vim and Emacs before the application's in the source; a key that AltGr types running no command; the lessons on their map, one opened and solved by writing, an example changed and put back, hints, the answer and Undo, a draft over a reload, their addresses with Back and Forward, one part at a time on a narrow screen, and another tab's work on the map. It serves the site under `/ClientSideLatexNotes/` as GitHub Pages does, and fails on any console error or any request to another server |
 
 The last two need `npm run setup:e2e` once (it installs `pyodide` and
 `playwright-core` into `tests/e2e/`; the app itself has no dependencies to

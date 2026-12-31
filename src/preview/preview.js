@@ -15,6 +15,7 @@
  */
 
 import { h } from '../core/dom.js';
+import { noteFonts } from './fonts.js';
 import { breakable, keepTogether } from './glue.js';
 import { MathRenderer } from './math.js';
 import { blockIndexAt, formulaRange, locateWord, planUpdate, wordAt } from './plan.js';
@@ -32,7 +33,7 @@ const STYLE_VARIABLES = {
   'preview.fontSize': ['--doc-font-size', (value) => `${value}px`],
   'preview.lineHeight': ['--doc-line-height', (value) => String(value)],
   'preview.width': ['--doc-width', (value) => `${value}rem`],
-  'preview.fontFamily': ['--doc-font', (value) => value.trim()],
+  'preview.fontFamily': ['--doc-font', noteFonts],   // with the note's Hebrew face in it
 };
 const STYLE_CLASSES = { 'preview.justify': 'justify', 'preview.indent': 'indent' };
 

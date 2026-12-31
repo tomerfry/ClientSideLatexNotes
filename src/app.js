@@ -34,6 +34,7 @@ import { PROGRESS_KEY, createProgress } from './lessons/progress.js';
 import { lessonRoute, routeOf } from './lessons/task.js';
 import { Library, nameOf, storageJournal, tabChannel } from './notes/library.js';
 import { MemoryStore, openNoteStore } from './notes/store.js';
+import { hebrewAhead } from './preview/fonts.js';
 import { Preview } from './preview/preview.js';
 import { confirmDialog } from './ui/dialog.js';
 import { icon } from './ui/icons.js';
@@ -300,6 +301,8 @@ export async function startApp(root) {
     engine,
     editor,
     settings,
+    // A note with Hebrew in it: its face is fetched while the engine starts, or compiles.
+    ahead: hebrewAhead(settings),
     onResult: (result, snapshot) => {
       shown = { result, snapshot, math: null };
       preview.setNotice(null);

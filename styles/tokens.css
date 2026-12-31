@@ -14,11 +14,37 @@
  * same list of names and to the contrast its text needs.
  */
 
-/* Hebrew, in the fonts the computer has. Each family below is used for Hebrew
-   letters only (unicode-range), so the Latin beside them keeps its own font,
-   and is the first face of its list that is installed: a book face for the
-   note, a plain one for the source, where the fixed-width fonts of most
-   systems have no Hebrew at all. Nothing is downloaded for them.
+/* Hebrew. Computer Modern has none, and neither have the fixed-width fonts of
+   most systems, so the font lists below name families of the page's own for
+   it. Each is used for Hebrew letters only (unicode-range): the Latin beside
+   them keeps its own font.
+
+   "Lemma Hebrew" is the face that comes with the page, so that a note looks
+   the same on every computer: Frank Ruhl Libre, a book face, of which the
+   Hebrew is here in every weight from 300 to 900 (vendor/fonts/, with its
+   licence). The browser fetches the file when it has a Hebrew letter to draw
+   with it and not before, so a note without Hebrew costs nothing; "swap"
+   shows the letters in the next font of the list until the file is there.
+
+   Its range is what is Hebrew and nothing else: the letters with their
+   points and marks, the letters written in one piece, and the sheqel sign.
+   The file has a few signs more that belong to no script (a hyphen, the two
+   dots over a letter, the marks that turn a line round). The font of the
+   formulas has none of those, so each of them would fetch this file for a
+   note without a Hebrew letter in it: they are left to the fonts they had. */
+@font-face {
+  font-family: "Lemma Hebrew";
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("../vendor/fonts/frank-ruhl-libre/FrankRuhlLibre-Hebrew.woff2") format("woff2");
+  unicode-range: U+0590-05FF, U+20AA, U+FB1D-FB4F;
+}
+
+/* The other two are made of the fonts the computer has, and nothing is
+   fetched for them. Each is the first face of its list that is installed: a
+   book face, which the note falls back on and is set in where the settings
+   ask for the computer's own (preview.hebrewFont), and a plain one for the
+   source.
 
    A face that is installed is used whether or not it has the letters, so
    only fonts that are sure to have Hebrew are named: Cascadia Mono, for one,
@@ -68,7 +94,10 @@
   /* type */
   --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, Menlo, "Lemma Hebrew Plain", monospace;
-  --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", "Lemma Hebrew Book", Georgia, "Times New Roman", serif;
+  /* The Hebrew of the note: the face that comes with the page, and behind it the computer's own.
+     The setting preview.hebrewFont takes the first away (src/app/themes.js). */
+  --font-hebrew: "Lemma Hebrew", "Lemma Hebrew Book";
+  --font-doc: KaTeX_Main, "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", var(--font-hebrew), Georgia, "Times New Roman", serif;
   --ui-size: 13px;
   /* A thirteenth of it: the sizes of the interface's text are multiples of this, so that all of it
      follows the setting. calc(var(--u) * 12) is 12px while the text is 13px. */

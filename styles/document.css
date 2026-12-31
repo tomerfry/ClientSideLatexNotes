@@ -178,7 +178,7 @@ a:focus-visible { outline: 2px solid var(--doc-link); outline-offset: 2px; borde
 /* ── formulas ──────────────────────────────────────────────── */
 .katex { font-size: calc(var(--math-scale, 1) * 1em); }
 /* Words inside a formula, \text{...}, in the note's Hebrew face where they are Hebrew. */
-.katex .text { font-family: KaTeX_Main, "Lemma Hebrew Book", "Times New Roman", serif; }
+.katex .text { font-family: KaTeX_Main, var(--font-hebrew), "Times New Roman", serif; }
 .tex-display { margin: .95em 0; text-align: center; }
 /* Wide formulas scroll sideways. The padding keeps tall symbols, and the
    2px strut KaTeX puts after an equation number, inside the scrolling box. */

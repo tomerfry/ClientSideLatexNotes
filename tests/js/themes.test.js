@@ -193,6 +193,9 @@ test('what the settings put on top of a theme', () => {
     '--accent': '#f3d67a', '--accent-ink': '#111111', '--doc-accent': '#1a56a8',
   });
   assert.deepEqual(customProperties(settingsWith({ 'appearance.colors': { 'accent-ink': '#000000' } })), { '--accent-ink': '#000000' });
+  // The note's Hebrew in a font of the computer: the list of its faces without the one that comes with the page.
+  assert.deepEqual(customProperties(settingsWith({ 'preview.hebrewFont': 'system' })), { '--font-hebrew': '"Lemma Hebrew Book"' });
+  assert.deepEqual(customProperties(settingsWith({ 'preview.hebrewFont': 'bundled' })), {});
 });
 
 test('a table of colours names colours of the theme, and gives colours', () => {

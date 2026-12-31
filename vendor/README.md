@@ -2,7 +2,7 @@
 
 Third-party code, committed so the app can be served without a build step.
 **Do not edit these files by hand**: they are produced by `node tools/vendor.mjs`
-from the versions pinned in `tools/vendor/package.json`.
+from the versions pinned in `tools/vendor/package.json`, and from the fonts pinned in the script itself.
 
 | File | Contents |
 |---|---|
@@ -11,6 +11,7 @@ from the versions pinned in `tools/vendor/package.json`.
 | `codemirror/shared-*.js` | code shared by the modules above |
 | `katex/katex.js` | KaTeX (ES module, minified) |
 | `katex/katex.css`, `katex/fonts/` | KaTeX stylesheet and fonts (WOFF2 only) |
+| `fonts/frank-ruhl-libre/` | Frank Ruhl Libre, the Hebrew of a note: the Hebrew subset that Google Fonts serves (one variable font, weights 300 to 900), and its licence |
 
 ## Bundled packages
 
@@ -34,6 +35,17 @@ from the versions pinned in `tools/vendor/package.json`.
 | katex | 0.19.4 | MIT |
 | style-mod | 4.1.5 | MIT |
 | w3c-keyname | 2.2.8 | MIT |
+
+## Bundled fonts
+
+Not from npm: each file is fetched from the address below and checked against the SHA-256 pinned in `FONTS` in `tools/vendor.mjs`.
+
+| Font | Version | Licence | File | Taken from |
+|---|---|---|---|---|
+| Frank Ruhl Libre | 6.004 | OFL-1.1 | `fonts/frank-ruhl-libre/FrankRuhlLibre-Hebrew.woff2` | <https://fonts.gstatic.com/s/frankruhllibre/v23/j8_w6_fAw7jrcalD7oKYNX0QfAnPW7Ll4ajn.woff2> |
+| Frank Ruhl Libre | 6.004 | OFL-1.1 | `fonts/frank-ruhl-libre/OFL.txt` | <https://raw.githubusercontent.com/google/fonts/d02656ab69a1e0e58a41973c6930ec2c306a34c2/ofl/frankruhllibre/OFL.txt> |
+
+The `OFL.txt` of Frank Ruhl Libre is the file as `google/fonts` holds it. Its last twelve lines are the foot of a web page that was copied into it with the licence, and are no part of the licence.
 
 Licence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
