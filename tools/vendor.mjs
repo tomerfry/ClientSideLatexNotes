@@ -44,7 +44,9 @@ mkdirSync(WORK, { recursive: true });
  * corrected copy of the one file. Each correction names the package and the
  * version it was written for, and each of its edits has to apply exactly
  * `times` times: a new version of the package stops the build here, to be
- * looked at again. */
+ * looked at again. `upstream` says whether the project the package belongs
+ * to has been told of the fault, and where: a correction is to go when a
+ * version of the package no longer needs it (docs/upstream.md). */
 
 /* Added to @codemirror/view for the two corrections of it below. */
 const ROW_RECTS = [
@@ -135,6 +137,7 @@ const CORRECTIONS = [
     file: 'dist/index.js',
     why: 'the two calls that fill its table of keys and of commands are marked as free of side effects, so a bundler drops them and no Emacs key does anything',
     what: 'The marks are taken off',
+    upstream: 'Reported to the project in July 2022, in https://github.com/replit/codemirror-emacs/pull/2, which was still open, without an answer, at the end of 2026 (docs/upstream.md)',
     edits: [{ find: /\/\*@__PURE__\*\/(EmacsHandler\.(?:bindKey|addCommands)\()/g, replace: '$1', times: 2 }],
   },
   {
@@ -143,6 +146,7 @@ const CORRECTIONS = [
     file: 'dist/index.js',
     why: 'where it paints a selection, it reckons the place of the selected text from the two ends of each piece of a line that is written one way. In a line that is written both ways the reckoning fails in three ways: it stops at the first piece that begins behind the selection, as if the pieces came in the order of the text (they come in the order of the screen: words from the right with a number or a formula among them come last piece first); it has the space at which a row is broken stand where the browser does not put it; and a selection that goes on beyond the row is extended to the sides by the direction of the editor, not of the line. Hebrew words beside a formula were painted in part or not at all, a Hebrew word at the end of a broken row was not painted, and a selection that ended where a line of Hebrew begins painted the whole of that line (tests/e2e/browser.mjs selects such text)',
     what: 'In a line that is written both ways, or the other way than the line itself, the browser is asked where the selected text of a row stands (a function `rowRects` is added), and the sides a selection is extended to are those of the line it is in; a line from the left that is written from the left is painted as before',
+    upstream: 'Not reported to CodeMirror: the report is written and kept in docs/upstream.md, with a page that shows the fault without this app, and with why it was not sent. It has the first and the third of the three ways, and one more (a selection that only touches a line paints the word at that end of the line, where the word is written the other way). The second did not show in such a page, and is left out of it',
     edits: [
       { find: /function rectanglesForRange\(view, className, range\) \{/g, replace: `${ROW_RECTS}\n$&`, times: 1 },
       {
@@ -179,6 +183,7 @@ const CORRECTIONS = [
     file: 'dist/index.js',
     why: 'where long lines are wrapped, it takes the positions at the two edges of a row on the screen for the two ends of the row in the text. In a row that begins or ends with a part written the other way they are not: a line of English that ends with a Hebrew word ends, on the screen, where that word begins. A selection that reached such a part was painted without it or not at all (a command at the beginning of a line of Hebrew, a formula at its end), and End went to the beginning of a formula that ends a line of Hebrew instead of the end of the line (tests/e2e/browser.mjs does both)',
     what: 'In a line that is written both ways, or the other way than the line itself, the ends of a row are looked for by where the text stands (a function `rowInText` is added, and called where a selection is painted and where the cursor goes to the end of a row), and the row of the end of a line is that of its last character, as the row of its beginning is that of its first; a line written one way, its own, is read as before',
+    upstream: 'Not reported to CodeMirror: the report is written and kept in docs/upstream.md, with a page that shows the fault without this app, and with why it was not sent. The fault is what is left, where lines are wrapped, of https://code.haverbeke.berlin/codemirror/dev/issues/1747, which was mended in September 2026 for lines that are not',
     edits: [
       { find: /function wrappedLine\(view, pos, side, inside\) \{/g, replace: `${ROW_IN_TEXT}\n$&`, times: 1 },
       // At the end of a line there is no character after, and at its beginning none before: the browser is
@@ -244,6 +249,7 @@ const corrections = {
       if (pkg(fix.package).version !== fix.version) {
         throw new Error(`${fix.package} is ${pkg(fix.package).version}: the correction written for ${fix.version} has to be looked at again (${fix.why})`);
       }
+      if (!fix.upstream) throw new Error(`${fix.package}/${fix.file}: a correction does not say whether the project has been told of the fault (upstream)`);
       const path = join(modules, fix.package, fix.file);
       files.set(path, [...(files.get(path) ?? []), fix]);
     }
@@ -349,7 +355,7 @@ for (const name of names) {
 }
 readme += '\nLicence texts: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).\n';
 readme += '\n## Corrections\n\nA bundle is made from the package as it is published, but for these (see `CORRECTIONS` in `tools/vendor.mjs`):\n\n';
-for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. ${fix.what}, and nothing else is changed.\n`;
+for (const fix of CORRECTIONS) readme += `- **${fix.package} ${fix.version}**, \`${fix.file}\`: ${fix.why}. ${fix.what}, and nothing else is changed. ${fix.upstream}.\n`;
 writeFileSync(join(OUT, 'README.md'), readme);
 writeFileSync(join(OUT, 'THIRD-PARTY-LICENSES.md'), licences);
 
