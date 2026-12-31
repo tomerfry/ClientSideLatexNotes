@@ -1184,8 +1184,11 @@ in with any confidence. Both leave a line from the left that is written from
 the left to the code as it was published (the same rectangles, the same
 places for Home and End: compared over some 1,200 selections), and
 `tests/e2e/browser.mjs` selects text of the other kinds and presses the keys.
-They are written to be given back: each is what a report to CodeMirror would
-say. One thing follows for the app's own theme: a line has the same padding
+They are written to be given back, and have not been yet: neither fault has
+been reported to CodeMirror. What a report of each would say is kept in
+[upstream.md](upstream.md), with a page that shows the fault without this
+app; what the Emacs keymap was told of its own, in 2022, is there as well.
+One thing follows for the app's own theme: a line has the same padding
 on its two sides whichever way it is written, because the painter takes the
 sides of all lines from the first line it finds.
 
